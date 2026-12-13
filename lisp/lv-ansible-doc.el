@@ -1,6 +1,6 @@
-;;; ansible-doc-modern.el --- Ansible Doc -*- lexical-binding: t; -*-
+;;; lv-ansible-doc.el --- Ansible Doc -*- lexical-binding: t; -*-
 
-;;; ansible-doc-modern.el --- Modern viewer for Ansible documentation -*- lexical-binding: t; -*-
+;;; lv-ansible-doc.el --- Modern viewer for Ansible documentation -*- lexical-binding: t; -*-
 
 ;;; Commentary:
 ;; Interactive viewer for `ansible-doc' output in Emacs with Vertico/Marginalia
@@ -17,42 +17,42 @@
   "Modern viewer for Ansible documentation."
   :group 'tools)
 
-(defcustom ansible-doc-modern-command "ansible-doc"
+(defcustom lv-ansible-doc-command "ansible-doc"
   "Path to the ansible-doc executable."
   :type 'string
-  :group 'ansible-doc-modern)
+  :group 'lv-ansible-doc)
 
-(defface ansible-doc-modern-link
+(defface lv-ansible-doc-link
   '((t :inherit link :underline t))
   "Face for clickable Ansible module references."
-  :group 'ansible-doc-modern)
+  :group 'lv-ansible-doc)
 
-(defvar ansible-doc-modern--module-cache nil
+(defvar lv-ansible-doc--module-cache nil
   "Cached alist of (fqcn . description).")
 
-(defvar-local ansible-doc-modern--current-module nil
+(defvar-local lv-ansible-doc--current-module nil
   "Currently displayed Ansible module in this buffer.")
 
-(defvar-local ansible-doc-modern--history nil
+(defvar-local lv-ansible-doc--history nil
   "List of previously viewed modules in this buffer.")
 
-(defconst ansible-doc-modern--fqcn-regexp
+(defconst lv-ansible-doc--fqcn-regexp
   "\\<\\([a-z0-9_]+\\.[a-z0-9_]+\\.[a-z0-9_]+\\)\\>"
   "Regexp matching an Ansible Fully Qualified Collection Name (FQCN).")
 
-(defconst ansible-doc-modern--short-name-regexp
+(defconst lv-ansible-doc--short-name-regexp
   "\\<\\([a-z][a-z0-9_]*\\)\\>"
   "Regexp matching a candidate short Ansible module name.")
 
-(defun ansible-doc-modern--colorize ()
+(defun lv-ansible-doc--colorize ()
   "Apply ANSI color sequences in the current buffer."
   (let ((inhibit-read-only t))
     (ansi-color-apply-on-region (point-min) (point-max))))
 
-(defun ansible-doc-modern--list-modules ()
+(defun lv-ansible-doc--list-modules ()
   "Return an alist of (fqcn . description), caching the result."
-  (or ansible-doc-modern--module-cache
-      (setq ansible-doc-modern--module-cache
+  (or lv-ansible-doc--module-cache
+      (setq lv-ansible-doc--module-cache
             (mapcar
              (lambda (line)
                (when (string-match "^\\([^ ]+\\)\\s-+\\(.+\\)$" line)
@@ -60,25 +60,25 @@
                        (match-string 2 line))))
              (split-string
               (shell-command-to-string
-               (format "%s -t module -l" ansible-doc-modern-command))
+               (format "%s -t module -l" lv-ansible-doc-command))
               "\n" t)))))
 
-(defun ansible-doc-modern--short-name-matches (short-name)
+(defun lv-ansible-doc--short-name-matches (short-name)
   "Return all cached FQCNs whose module leaf name equals SHORT-NAME."
   (let ((suffix (concat "." short-name))
         matches)
-    (dolist (entry (ansible-doc-modern--list-modules) (nreverse matches))
+    (dolist (entry (lv-ansible-doc--list-modules) (nreverse matches))
       (let ((fqcn (car entry)))
         (when (string-suffix-p suffix fqcn)
           (push fqcn matches))))))
 
-(defun ansible-doc-modern--resolve-target (name)
+(defun lv-ansible-doc--resolve-target (name)
   "Resolve NAME (FQCN or short module name) to a target FQCN string or nil."
   (cond
    ((string-match-p "\\." name)
     name)
    (t
-    (let ((matches (ansible-doc-modern--short-name-matches name)))
+    (let ((matches (lv-ansible-doc--short-name-matches name)))
       (pcase (length matches)
         (0 nil)
         (1 (car matches))
@@ -86,121 +86,121 @@
             (format "Multiple modules match '%s': " name)
             matches nil t)))))))
 
-(defun ansible-doc-modern--module-annotation (module)
+(defun lv-ansible-doc--module-annotation (module)
   "Return annotation for MODULE using cached module list."
-  (when-let* ((pair (assoc module ansible-doc-modern--module-cache)))
+  (when-let* ((pair (assoc module lv-ansible-doc--module-cache)))
     (concat "  " (cdr pair))))
 
-(defun ansible-doc-modern--read-module ()
+(defun lv-ansible-doc--read-module ()
   "Prompt for an Ansible module name with completion and annotations."
-  (let* ((alist (ansible-doc-modern--list-modules))
+  (let* ((alist (lv-ansible-doc--list-modules))
          (modules (mapcar #'car alist)))
     (completing-read
      "Ansible module: "
      (lambda (string pred action)
        (if (eq action 'metadata)
            `(metadata
-             (annotation-function . ansible-doc-modern--module-annotation))
+             (annotation-function . lv-ansible-doc--module-annotation))
          (complete-with-action action modules string pred))))))
 
-(defun ansible-doc-modern--open-link (button)
+(defun lv-ansible-doc--open-link (button)
   "Open documentation for the module reference stored on BUTTON."
   (let ((raw-target (button-get button 'ansible-module-ref))
-        (current ansible-doc-modern--current-module))
+        (current lv-ansible-doc--current-module))
     (when-let* ((target (and raw-target
                              (not (string-empty-p raw-target))
-                             (ansible-doc-modern--resolve-target raw-target))))
+                             (lv-ansible-doc--resolve-target raw-target))))
       (when (and current (not (string= current target)))
-        (push current ansible-doc-modern--history))
-      (ansible-doc-modern target))))
+        (push current lv-ansible-doc--history))
+      (lv-ansible-doc target))))
 
-(defun ansible-doc-modern-back ()
+(defun lv-ansible-doc-back ()
   "Return to the previously viewed module in history."
   (interactive)
-  (if-let* ((prev (pop ansible-doc-modern--history)))
-      (ansible-doc-modern prev t)
+  (if-let* ((prev (pop lv-ansible-doc--history)))
+      (lv-ansible-doc prev t)
     (user-error "No previous Ansible module in history")))
 
-(defun ansible-doc-modern--in-header-line-p (pos)
+(defun lv-ansible-doc--in-header-line-p (pos)
   "Return non-nil if POS lies on the initial `Running: ...' line."
   (save-excursion
     (goto-char pos)
     (and (= (line-number-at-pos) 1)
          (looking-at-p "Running:"))))
 
-(defun ansible-doc-modern--make-module-button (start end module-ref)
+(defun lv-ansible-doc--make-module-button (start end module-ref)
   "Turn region from START to END into a button for MODULE-REF."
   (make-text-button
    start end
    'ansible-module-ref module-ref
-   'action #'ansible-doc-modern--open-link
+   'action #'lv-ansible-doc--open-link
    'follow-link t
-   'face 'ansible-doc-modern-link
+   'face 'lv-ansible-doc-link
    'help-echo (format "Open docs for %s (RET or click)" module-ref)))
 
-(defun ansible-doc-modern--linkify ()
+(defun lv-ansible-doc--linkify ()
   "Turn FQCN and known short Ansible module names into interactive buttons."
   (let ((inhibit-read-only t))
     ;; 1. Eerst volledige FQCN's (namespace.collection.module) omzetten.
     (save-excursion
       (goto-char (point-min))
-      (while (re-search-forward ansible-doc-modern--fqcn-regexp nil t)
+      (while (re-search-forward lv-ansible-doc--fqcn-regexp nil t)
         (let* ((start (match-beginning 1))
                (end (match-end 1))
                (fqcn (match-string-no-properties 1)))
-          (unless (ansible-doc-modern--in-header-line-p start)
-            (ansible-doc-modern--make-module-button start end fqcn)))))
+          (unless (lv-ansible-doc--in-header-line-p start)
+            (lv-ansible-doc--make-module-button start end fqcn)))))
     ;; 2. Daarna bekende korte modulenames omzetten indien nog geen button.
     (save-excursion
       (goto-char (point-min))
-      (while (re-search-forward ansible-doc-modern--short-name-regexp nil t)
+      (while (re-search-forward lv-ansible-doc--short-name-regexp nil t)
         (let* ((start (match-beginning 1))
                (end (match-end 1))
                (short-name (match-string-no-properties 1)))
-          (when (and (not (ansible-doc-modern--in-header-line-p start))
+          (when (and (not (lv-ansible-doc--in-header-line-p start))
                      (not (button-at start))
-                     (ansible-doc-modern--short-name-matches short-name))
-            (ansible-doc-modern--make-module-button start end short-name)))))))
+                     (lv-ansible-doc--short-name-matches short-name))
+            (lv-ansible-doc--make-module-button start end short-name)))))))
 
-(defvar-keymap ansible-doc-modern-mode-map
-  :doc "Keymap for `ansible-doc-modern-mode'."
+(defvar-keymap lv-ansible-doc-mode-map
+  :doc "Keymap for `lv-ansible-doc-mode'."
   :parent special-mode-map
   "n" #'forward-button
   "p" #'backward-button
-  "l" #'ansible-doc-modern-back
-  "[" #'ansible-doc-modern-back)
+  "l" #'lv-ansible-doc-back
+  "[" #'lv-ansible-doc-back)
 
-(define-derived-mode ansible-doc-modern-mode special-mode "Ansible-Doc"
+(define-derived-mode lv-ansible-doc-mode special-mode "Ansible-Doc"
   "Major mode for viewing Ansible documentation."
-  :keymap ansible-doc-modern-mode-map
+  :keymap lv-ansible-doc-mode-map
   (setq buffer-read-only t)
   (setq truncate-lines nil))
 
 ;;;###autoload
-(defun ansible-doc-modern (module &optional no-record)
+(defun lv-ansible-doc (module &optional no-record)
   "Show documentation for MODULE.
 When NO-RECORD is non-nil, do not push the previous module onto history."
-  (interactive (list (ansible-doc-modern--read-module)))
+  (interactive (list (lv-ansible-doc--read-module)))
   (let* ((buf (get-buffer-create "*Ansible Doc*"))
          (cmd (list "env" "PAGER=cat" "ANSIBLE_NOCOLOR=0" "ANSIBLE_FORCE_COLOR=1"
-                    ansible-doc-modern-command module)))
+                    lv-ansible-doc-command module)))
     (with-current-buffer buf
-      (let ((prev-module ansible-doc-modern--current-module)
-            (prev-history ansible-doc-modern--history)
+      (let ((prev-module lv-ansible-doc--current-module)
+            (prev-history lv-ansible-doc--history)
             (inhibit-read-only t))
-        (ansible-doc-modern-mode)
-        (setq ansible-doc-modern--history prev-history)
+        (lv-ansible-doc-mode)
+        (setq lv-ansible-doc--history prev-history)
         (when (and (not no-record)
                    prev-module
                    (not (string= prev-module module)))
-          (push prev-module ansible-doc-modern--history))
-        (setq ansible-doc-modern--current-module module)
+          (push prev-module lv-ansible-doc--history))
+        (setq lv-ansible-doc--current-module module)
         (erase-buffer)
         (insert (format "Running: %s %s\n\n"
-                        ansible-doc-modern-command module)))
+                        lv-ansible-doc-command module)))
       (display-buffer buf))
     (make-process
-     :name "ansible-doc-modern"
+     :name "lv-ansible-doc"
      :buffer buf
      :command cmd
      :sentinel
@@ -209,11 +209,9 @@ When NO-RECORD is non-nil, do not push the previous module onto history."
          (when-let* ((pbuf (process-buffer proc)))
            (when (buffer-live-p pbuf)
              (with-current-buffer pbuf
-               (ansible-doc-modern--colorize)
-               (ansible-doc-modern--linkify)
+               (lv-ansible-doc--colorize)
+               (lv-ansible-doc--linkify)
                (goto-char (point-min))))))))))
 
-(provide 'ansible-doc-modern)
-;;; ansible-doc-modern.el ends here
-
-
+(provide 'lv-ansible-doc)
+;;; lv-ansible-doc.el ends here

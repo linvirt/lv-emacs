@@ -174,12 +174,12 @@
 
 (add-hook 'yaml-ts-mode-hook #'lv-emacs-ansible-maybe-enable)
 
-(use-package ansible-doc-modern
+(use-package lv-ansible-doc
   :ensure nil
   :defer t
   :init
-  (require 'ansible-doc-modern)
-  :commands (ansible-doc-modern))
+  (require 'lv-ansible-doc)
+  :commands (lv-ansible-doc))
 
 ;; --- Diagnostics & Formatting ---
 (use-package flymake

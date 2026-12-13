@@ -19,9 +19,16 @@
   (set-fontset-font t 'symbol (font-spec :family "JuliaMono")))
 
 ;; Use variable-pitch fonts for prose in text modes while keeping code/tables monospace
+(defun lv/disable-mixed-pitch ()
+  "Disable `mixed-pitch-mode' to keep JuliaMono monospace font."
+  (when (bound-and-true-p mixed-pitch-mode)
+    (mixed-pitch-mode -1)))
+
 (use-package mixed-pitch
   :ensure t
-  :hook (text-mode . mixed-pitch-mode))
+  :hook 
+  (text-mode . mixed-pitch-mode)
+  ((yaml-mode yaml-ts-mode lv-ansible-mode) . lv/disable-mixed-pitch))
 
 ;; --- Theme Configuration (Ef Themes via Modus Themes) ---
 (use-package ef-themes

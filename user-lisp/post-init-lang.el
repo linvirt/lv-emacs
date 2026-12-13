@@ -138,7 +138,7 @@
 
 ;; --- Ansible ---
 
-(defvar lv-emacs-ansible-vault-password-file nil
+(defvar lv-ansible-vault-password-file nil
   "Optional path to an Ansible vault password file.")
 
 (defun lv-emacs--ansible-file-p ()
@@ -152,27 +152,27 @@
         (re-search-forward "^[[:space:]]*-?[[:space:]]*\\(hosts\\|tasks\\|roles\\|handlers\\|pre_tasks\\|post_tasks\\):"
                            (min (point-max) 4000) t))))
 
-(define-minor-mode lv-emacs-ansible-mode
+(define-minor-mode lv-ansible-mode
   "Lightweight Ansible minor mode for `yaml-ts-mode' compatible with Tempel."
   :lighter " Ansible"
   :keymap (let ((map (make-sparse-keymap)))
-            (define-key map (kbd "C-c C-a v") #'lv-emacs-ansible-set-vault-password-file)
+            (define-key map (kbd "C-c C-a v") #'lv-ansible-set-vault-password-file)
             map)
   (when (fboundp 'lv-emacs--tempel-setup-capf)
     (lv-emacs--tempel-setup-capf)))
 
-(defun lv-emacs-ansible-set-vault-password-file (file)
-  "Set `lv-emacs-ansible-vault-password-file' interactively to FILE."
+(defun lv-ansible-set-vault-password-file (file)
+  "Set `lv-ansible-vault-password-file' interactively to FILE."
   (interactive "fAnsible vault password file: ")
-  (setq-local lv-emacs-ansible-vault-password-file (expand-file-name file)))
+  (setq-local lv-ansible-vault-password-file (expand-file-name file)))
 
-(defun lv-emacs-ansible-maybe-enable ()
-  "Enable `lv-emacs-ansible-mode' in `yaml-ts-mode' buffers that look like Ansible."
+(defun lv-ansible-maybe-enable ()
+  "Enable `lv-ansible-mode' in `yaml-ts-mode' buffers that look like Ansible."
   (when (and (derived-mode-p 'yaml-ts-mode)
              (lv-emacs--ansible-file-p))
-    (lv-emacs-ansible-mode 1)))
+    (lv-ansible-mode 1)))
 
-(add-hook 'yaml-ts-mode-hook #'lv-emacs-ansible-maybe-enable)
+(add-hook 'yaml-ts-mode-hook #'lv-ansible-maybe-enable)
 
 (use-package lv-ansible-doc
   :ensure nil

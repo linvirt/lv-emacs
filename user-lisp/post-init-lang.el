@@ -89,7 +89,7 @@
 
 ;; --- Kubernetes ---
 
-(defvar lv-emacs-k8s-doc-url "https://kubernetes.io/docs/reference/kubernetes-api/"
+(defvar lv-k8s-mode-doc-url "https://kubernetes.io/docs/reference/kubernetes-api/"
   "Base documentation URL used when inspecting Kubernetes resources.")
 
 (defun lv-emacs--k8s-file-p ()
@@ -105,30 +105,30 @@
              (re-search-forward "^[[:space:]]*kind:[[:space:]]*\\S-+"
                                 (min (point-max) 4000) t)))))
 
-(define-minor-mode lv-emacs-k8s-mode
+(define-minor-mode lv-k8s-mode-mode
   "Lightweight Kubernetes minor mode for `yaml-ts-mode' compatible with Tempel."
   :lighter " K8s"
   :keymap (let ((map (make-sparse-keymap)))
-            (define-key map (kbd "C-c C-k d") #'lv-emacs-k8s-open-docs)
+            (define-key map (kbd "C-c C-k d") #'lv-k8s-mode-open-docs)
             map)
   (when (fboundp 'lv-emacs--tempel-setup-capf)
     (lv-emacs--tempel-setup-capf)))
 
-(defun lv-emacs-k8s-open-docs ()
+(defun lv-k8s-mode-open-docs ()
   "Open Kubernetes reference documentation in the configured browser."
   (interactive)
   (let ((browse-url-browser-function (or (and (boundp 'k8s-search-documentation-browser-function)
                                             k8s-search-documentation-browser-function)
                                          browse-url-browser-function)))
-    (browse-url lv-emacs-k8s-doc-url)))
+    (browse-url lv-k8s-mode-doc-url)))
 
-(defun lv-emacs-k8s-maybe-enable ()
-  "Enable `lv-emacs-k8s-mode' in `yaml-ts-mode' buffers that look like Kubernetes."
+(defun lv-k8s-mode-maybe-enable ()
+  "Enable `lv-k8s-mode-mode' in `yaml-ts-mode' buffers that look like Kubernetes."
   (when (and (derived-mode-p 'yaml-ts-mode)
              (lv-emacs--k8s-file-p))
-    (lv-emacs-k8s-mode 1)))
+    (lv-k8s-mode-mode 1)))
 
-(add-hook 'yaml-ts-mode-hook #'lv-emacs-k8s-maybe-enable)
+(add-hook 'yaml-ts-mode-hook #'lv-k8s-mode-maybe-enable)
 
 (use-package kubed
   :ensure t

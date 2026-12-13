@@ -105,7 +105,7 @@
              (re-search-forward "^[[:space:]]*kind:[[:space:]]*\\S-+"
                                 (min (point-max) 4000) t)))))
 
-(define-minor-mode lv-k8s-mode-mode
+(define-minor-mode lv-k8s-mode
   "Lightweight Kubernetes minor mode for `yaml-ts-mode' compatible with Tempel."
   :lighter " K8s"
   :keymap (let ((map (make-sparse-keymap)))
@@ -123,10 +123,10 @@
     (browse-url lv-k8s-mode-doc-url)))
 
 (defun lv-k8s-mode-maybe-enable ()
-  "Enable `lv-k8s-mode-mode' in `yaml-ts-mode' buffers that look like Kubernetes."
+  "Enable `lv-k8s-mode' in `yaml-ts-mode' buffers that look like Kubernetes."
   (when (and (derived-mode-p 'yaml-ts-mode)
              (lv-emacs--k8s-file-p))
-    (lv-k8s-mode-mode 1)))
+    (lv-k8s-mode 1)))
 
 (add-hook 'yaml-ts-mode-hook #'lv-k8s-mode-maybe-enable)
 

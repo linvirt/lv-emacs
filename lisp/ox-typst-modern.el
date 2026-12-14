@@ -1,7 +1,8 @@
 ;;; ox-typst-modern.el --- Typst Backend for Org Export Engine -*- lexical-binding: t; -*-
 
 ;;; Commentary:
-;; My modern implementation of ox-typst
+;; My implementation of ox-typst
+;; Code is based on https://github.com/jmpunkt/ox-typst
 
 ;;; Code:
 (require 'ox)

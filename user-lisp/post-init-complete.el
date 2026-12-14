@@ -1,131 +1,353 @@
-;;; post-init-complete.el --- Completion frameworks -*- lexical-binding: t; -*-
-;;;
-;;; LV-Emacs --- Completion, Help, Diagnostics & Templates
-;;;
+;;; post-init-complete.el --- Completion, help and diagnostics -*- lexical-binding: t; -*-
+
 ;;; Commentary:
-;; Configuration for completion UI, CAPFs, Eglot, Flymake, Eldoc, and Helpful.
+;; Configuration for:
+;;
+;; - Help buffers
+;; - Minibuffer completion
+;; - In-buffer completion
+;; - Completion-at-point functions
+;; - Tempel templates
+;; - Eglot
+;; - Flymake
+;; - Eldoc
+;;
+;; Corfu provides the in-buffer completion UI.
+;; Vertico provides the minibuffer completion UI.
+;; Cape and the active major mode provide CAPFs.
+;; Orderless controls candidate matching.
 
 ;;; Code:
 
-;; --- Better Help Buffers ---
+
+;;; General completion behaviour and context menu
+
+(use-package emacs
+  :ensure nil
+  :custom 
+  (read-extended-command-predicate #'command-completion-default-include-p)
+  (minibuffer-prompt-properties
+   '(read-only t cursor-intangible t face minibuffer-prompt))
+  :config
+  (setq tab-always-indent 'complete
+      enable-recursive-minibuffers t)
+
+  ;; On Emacs 30 and newer, do not add Ispell completion automatically to
+  ;; text-mode buffers. `cape-dict' can be used explicitly if desired.
+  (when (boundp 'text-mode-ispell-word-completion)
+    (setq text-mode-ispell-word-completion nil))
+
+  ;; Hide commands from M-x when they do not apply to the current buffer.
+  (when (boundp 'read-extended-command-predicate)
+    (setq read-extended-command-predicate
+          #'command-completion-default-include-p)))
+
+;;; Better help buffers
+
 (use-package helpful
   :ensure t
+  :commands (helpful-callable
+             helpful-variable
+             helpful-key
+             helpful-command
+             helpful-at-point)
   :bind (([remap describe-function] . helpful-callable)
          ([remap describe-variable] . helpful-variable)
          ([remap describe-key]      . helpful-key)
          ([remap describe-command]  . helpful-command)
          ("C-c C-d"                 . helpful-at-point)))
 
-;; --- Inline Completion Preview ---
-(use-package completion-preview
-  :ensure nil
-  :hook ((prog-mode text-mode comint-mode) . completion-preview-mode)
-  :bind (:map completion-preview-active-mode-map
-              ("TAB" . completion-preview-complete)
-              ("M-n" . completion-preview-next-candidate)
-              ("M-p" . completion-preview-prev-candidate)
-              ("C-e" . completion-preview-insert)
-              ("M-i" . completion-preview-insert-word))
-  :custom
-  (completion-preview-minimum-symbol-length 2)
-  (completion-preview-idle-delay 0.1)
-  (completion-preview-exact-match-only nil))
 
-;; --- Minibuffer & Built-in Completion ---
-(use-package minibuffer
-  :ensure nil
+;;; In-buffer completion with Corfu
+
+(use-package corfu
+  :ensure t
+  :hook (after-init . global-corfu-mode)
   :custom
-  (tab-always-indent 'complete)
-  (completion-auto-help 'always)
-  (completion-auto-select 'second-tab)
-  (completions-max-height 12)
-  (completions-format 'one-column)
-  (completions-detailed t)
-  (completions-sort 'historical)
-  :init
-  (defun my/setup-builtin-capfs ()
-    "Add filename and dabbrev completion to `completion-at-point-functions'."
-    (add-hook 'completion-at-point-functions #'comint-filename-completion nil t)
-    (add-hook 'completion-at-point-functions #'dabbrev-capf nil t))
-  :hook ((prog-mode text-mode) . my/setup-builtin-capfs)
+  (corfu-cycle t)
+  (corfu-preview-current nil)
+  (corfu-min-width 20)
+  (corfu-on-exact-match 'insert)
+  (corfu-quit-no-match t)
+  (corfu-quit-at-boundary t))
+
+;; These extensions are shipped with Corfu, but live in their own libraries.
+;; Declaring them separately makes their definitions visible to the native
+;; compiler and removes the "function is not known to be defined" warnings.
+
+(use-package corfu-history
+  :ensure nil
+  :after corfu
   :config
-  ;; Display *Completions* neatly in a fitted bottom window without stealing focus
-  (add-to-list 'display-buffer-alist
-               '("\\*Completions\\*"
-                 (display-buffer-reuse-window display-buffer-at-bottom)
-                 (window-height . fit-window-to-buffer)
-                 (window-parameters . ((no-other-window . t))))))
+  (corfu-history-mode 1))
+
+(use-package corfu-mouse
+  :ensure nil
+  :after corfu
+  :config
+  (corfu-mouse-mode 1))
+
+(use-package corfu-popupinfo
+  :ensure nil
+  :after corfu
+  :custom
+  (corfu-popupinfo-delay '(1.25 . 0.5))
+  :config
+  (corfu-popupinfo-mode 1))
+
+
+;;; Completion candidate icons
+
+(use-package kind-icon
+  :ensure t
+  :after corfu
+  :custom
+  ;; The variable is called `kind-icon-use-icons', without a trailing "-t".
+  (kind-icon-use-icons t)
+  (kind-icon-default-face 'corfu-default)
+  (kind-icon-blend-background nil)
+  (kind-icon-blend-frac 0.08)
+  :config
+  (add-to-list 'corfu-margin-formatters
+               #'kind-icon-margin-formatter))
+
+
+;;; Completion-at-point extensions
+
+(use-package cape
+  :ensure t
+  :commands (cape-dabbrev
+             cape-file
+             cape-history
+             cape-keyword
+             cape-dict
+             cape-elisp-block
+             cape-elisp-symbol)
+  :bind (("C-c p f" . cape-file)
+         ("C-c p d" . cape-dabbrev)
+         ("C-c p h" . cape-history)
+         ("C-c p k" . cape-keyword)
+         ("C-c p w" . cape-dict))
+  :init
+  ;; These act as fallback CAPFs. Major-mode and Eglot CAPFs retain priority.
+  ;; A high hook depth places Cape near the end of the CAPF chain.
+  (add-hook 'completion-at-point-functions #'cape-dabbrev 90)
+  (add-hook 'completion-at-point-functions #'cape-file 90))
+
+;;; Tempel templates
+
+(use-package tempel
+  :ensure t
+  :commands (tempel-complete
+             tempel-expand
+             tempel-insert
+             tempel-next
+             tempel-previous
+             tempel-done)
+  :bind (("M-+" . tempel-complete)
+         ("M-*" . tempel-insert))
+  :init
+  ;; `tempel-complete' is the CAPF. `tempel-expand' is an interactive
+  ;; expansion command and should not be placed in the CAPF list.
+  ;;
+  ;; Give templates priority over generic fallback CAPFs such as Dabbrev.
+  (add-hook 'completion-at-point-functions #'tempel-complete -90))
+
+
+;;; Dabbrev
 
 (use-package dabbrev
   :ensure nil
-  :custom
-  (dabbrev-case-fold-search t)
-  (dabbrev-upcase-means-case-search t)
-  (dabbrev-ignored-buffer-regexps '("\\.\\(?:pdf\\|jpe?g\\|png\\)\\'")))
+  :bind (("M-/"   . dabbrev-completion)
+         ("C-M-/" . dabbrev-expand))
+  :config
+  (add-to-list 'dabbrev-ignored-buffer-regexps "\\` ")
+  (dolist (mode '(authinfo-mode
+                  doc-view-mode
+                  pdf-view-mode
+                  tags-table-mode))
+    (add-to-list 'dabbrev-ignored-buffer-modes mode)))
 
-;; --- LSP (Eglot) + Dabbrev CAPF Integration ---
-(declare-function flymake-eldoc-function "flymake" (&rest _args))
-(declare-function dabbrev-capf "dabbrev" ())
+
+;;; Completion matching
+
+(use-package orderless
+  :ensure t
+  :custom
+  ;; Let Orderless handle normal completion. Retain `basic' as a conservative
+  ;; fallback for completion tables that expect standard matching.
+  (completion-styles '(orderless basic))
+
+  ;; Do not inherit category-specific defaults which could override the
+  ;; completion styles configured above.
+  (completion-category-defaults nil)
+
+  ;; File completion benefits from conventional path component completion.
+  (completion-category-overrides
+   '((file (styles partial-completion))))
+
+  (completion-ignore-case t))
+
+
+;;; Consult commands
+
+(use-package consult
+  :ensure t
+  :defer t
+  :bind (("H-l"     . consult-line)
+         ("M-g l"   . consult-line)
+         ("H-m"     . consult-mark)
+         ("M-g m"   . consult-mark)
+         ("H-r"     . consult-ripgrep)
+         ("M-y"     . consult-yank-pop)
+         ("C-x 4 b" . consult-buffer-other-window)
+         ("C-x t b" . consult-buffer-other-tab)
+         ([remap Info-search]  . consult-info)
+         ([remap list-buffers] . ibuffer)))
+
+
+;;; Minibuffer completion with Vertico
+
+(use-package vertico
+  :ensure t
+  :demand t
+  :config
+  (setq read-buffer-completion-ignore-case t)
+  (setq read-file-name-completion-ignore-case t)
+  :custom
+  (vertico-cycle t)
+  :init
+  (vertico-mode 1))
+
+(use-package vertico-multiform
+  :ensure nil
+  :after vertico
+  :bind (:map vertico-map
+              ("RET"   . vertico-directory-enter)
+              ("DEL"   . vertico-directory-delete-char)
+              ("M-DEL" . vertico-directory-delete-word))
+  :hook (rfn-eshadow-update-overlay . vertico-directory-tidy))
+
+
+;;; Minibuffer annotations
+
+(use-package marginalia
+  :ensure t
+  :after vertico
+  :custom
+  (marginalia-align 'right)
+  :init
+  (marginalia-mode 1)
+  :config
+  (set-face-attribute 'marginalia-documentation nil
+                      :inherit nil
+                      :slant 'italic
+                      :foreground "grey43")
+  (set-face-attribute 'marginalia-key nil
+                      :foreground "#00ff5f"))
+
+
+;;; File and directory search
+
+(use-package affe
+  :ensure t
+  :defer t
+  :bind (("H-f"   . affe-find-file-home)
+         ("H-M-f" . affe-find-file-dwim)
+         ("H-s"   . affe-find-directory-home))
+  :custom
+  (affe-count 5000))
+
+
+;;; Eglot and language servers
+
 (defvar lv-ansible-mode)
 
 (defvar lv-ansible-language-server-script
-  (expand-file-name "~/.local/lib/ansible-language-server/language-server.js")
+  (expand-file-name
+   "~/.local/lib/ansible-language-server/language-server.js")
   "Path to the Ansible language server entry script.")
 
 (defun lv-ansible--eglot-contact (_interactive)
-  "Return contact command for `ansible-language-server' when `lv-ansible-mode' is active."
+  "Return the Ansible language server command.
+
+Return nil unless `lv-ansible-mode' is active in the current buffer."
   (when (bound-and-true-p lv-ansible-mode)
-    `("node" ,lv-ansible-language-server-script "--stdio")))
+    (list "node"
+          lv-ansible-language-server-script
+          "--stdio")))
 
-(defun my/eglot-with-dabbrev-capf ()
-  "Combine Eglot and `dabbrev-capf' completion candidates into one table."
-  (let ((eglot-data (when (fboundp 'eglot-completion-at-point)
-                      (eglot-completion-at-point)))
-        (dabbrev-data (when (fboundp 'dabbrev-capf)
-                        (dabbrev-capf))))
-    (cond
-     ((and (consp eglot-data) (consp dabbrev-data))
-      (let* ((beg (min (nth 0 eglot-data) (nth 0 dabbrev-data)))
-             (end (max (nth 1 eglot-data) (nth 1 dabbrev-data)))
-             (merged-table (completion-table-merge (nth 2 eglot-data)
-                                                   (nth 2 dabbrev-data)))
-             (props (plist-put (copy-sequence (nthcdr 3 eglot-data))
-                               :exclusive 'no)))
-        `(,beg ,end ,merged-table ,@props)))
-     ((consp eglot-data)
-      (let ((props (plist-put (copy-sequence (nthcdr 3 eglot-data))
-                              :exclusive 'no)))
-        `(,(nth 0 eglot-data) ,(nth 1 eglot-data) ,(nth 2 eglot-data) ,@props)))
-     ((consp dabbrev-data)
-      dabbrev-data))))
+(defun my/eglot-check-ansible-server ()
+  "Warn when the configured Ansible language server cannot be found.
 
-(defun my/eglot-merged-capf-setup ()
-  "Configure buffer-local CAPFs combining Eglot, dabbrev, filenames, and Tempel."
-  (setq-local completion-at-point-functions
-              (delq nil
-                    (list #'my/eglot-with-dabbrev-capf
-                          (when (fboundp 'tempel-expand) #'tempel-expand)
-                          #'comint-filename-completion))))
+This check is only performed when `lv-ansible-mode' is active."
+  (when (and (bound-and-true-p lv-ansible-mode)
+             (not (file-readable-p
+                   lv-ansible-language-server-script)))
+    (display-warning
+     'eglot
+     (format "Ansible language server script is not readable: %s"
+             lv-ansible-language-server-script)
+     :warning)))
 
 (use-package eglot
   :ensure nil
-  :hook (eglot-managed-mode . my/eglot-merged-capf-setup)
+  :commands (eglot
+             eglot-ensure
+             eglot-shutdown
+             eglot-reconnect
+             eglot-rename
+             eglot-format
+             eglot-code-actions)
+  :hook (eglot-managed-mode . my/eglot-check-ansible-server)
   :custom
+  ;; Keep control over completion matching in this configuration.
   (eglot-stay-out-of '(completion-styles))
   :config
   (add-to-list 'eglot-server-programs
                '(yaml-ts-mode . lv-ansible--eglot-contact)))
 
-;; --- Diagnostics & Documentation (Flymake + Eldoc) ---
+
+;;; Diagnostics with Flymake
+
+(declare-function flymake-eldoc-function "flymake" (&rest args))
+
+(defun my/flymake-eldoc-setup ()
+  "Add Flymake diagnostics as a buffer-local Eldoc source."
+  (add-hook 'eldoc-documentation-functions
+            #'flymake-eldoc-function
+            nil
+            t))
+
 (use-package flymake
   :ensure nil
   :hook (flymake-mode . my/flymake-eldoc-setup)
   :custom
-  (flymake-no-changes-timeout 0.5)
-  :init
-  (defun my/flymake-eldoc-setup ()
-    "Register `flymake-eldoc-function' as an Eldoc documentation source."
-    (add-hook 'eldoc-documentation-functions #'flymake-eldoc-function nil t)))
+  (flymake-no-changes-timeout 0.5))
+
+
+;;; Documentation with Eldoc
+
+(defun my/toggle-eldoc-window ()
+  "Toggle the Eldoc side window without changing the selected window."
+  (interactive)
+  (let* ((buffer
+          (or (get-buffer "*eldoc*")
+              (save-window-excursion
+                (call-interactively #'eldoc-doc-buffer)
+                (get-buffer "*eldoc*"))))
+         (window
+          (and buffer
+               (get-buffer-window buffer t))))
+    (cond
+     (window
+      (delete-window window))
+
+     (buffer
+      ;; Refresh documentation before displaying the buffer.
+      (eldoc-print-current-symbol-info)
+      (save-selected-window
+        (display-buffer buffer))))))
 
 (use-package eldoc
   :ensure nil
@@ -135,32 +357,20 @@
   (eldoc-echo-area-use-multiline-p t)
   (eldoc-echo-area-prefer-doc-buffer t)
   (eldoc-idle-delay 0.2)
-  :init
-  (defun my/toggle-eldoc-window ()
-    "Toggle the *eldoc* side window without losing focus in the current window."
-    (interactive)
-    (let* ((buf (or (get-buffer "*eldoc*")
-                    (save-window-excursion
-                      (call-interactively #'eldoc-doc-buffer)
-                      (get-buffer "*eldoc*"))))
-           (win (and buf (get-buffer-window buf t))))
-      (if win
-          (delete-window win)
-        (when buf
-          ;; Refresh documentation for the symbol at point before displaying
-          (eldoc-print-current-symbol-info)
-          (save-selected-window
-            (display-buffer buf))))))
   :config
-  (add-to-list 'display-buffer-alist
-               '("\\*eldoc\\*"
-                 (display-buffer-in-side-window)
-                 (side . right)
-                 (slot . 0)
-                 (window-width . 0.30)
-                 (dedicated . t)
-                 (window-parameters . ((no-other-window . t)
-                                       (no-delete-other-windows . t))))))
+  (add-to-list
+   'display-buffer-alist
+   '("\\*eldoc\\*"
+     (display-buffer-in-side-window)
+     (side . right)
+     (slot . 0)
+     (window-width . 0.30)
+     (dedicated . t)
+     (window-parameters
+      . ((no-other-window . t)
+         (no-delete-other-windows . t))))))
+
 
 (provide 'post-init-complete)
+
 ;;; post-init-complete.el ends here

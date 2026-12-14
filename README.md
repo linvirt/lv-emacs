@@ -33,6 +33,19 @@ And after the installation, you have to install the nerd-icons:
 M-x nerd-icons-install-fonts
 ```
 
+## Extra minor-modes
+
+This configuration includes extra minor modes, depending on the yaml-ts-mode:
+
+- lv-ansible-mode
+- lv-ansible-doc-mode
+- lv-k8s-mode
+
+## Templates
+
+There are some extra tempo templates available to create Kubernetes manifests,
+more are coming soon.
+
 ## It is my configuration but ...
 
 Without all the work, videos and documentation of [Protesilaos](https://protesilaos.com), and [Sacha Chua](https://sachachua.com),

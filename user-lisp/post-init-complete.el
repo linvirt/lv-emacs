@@ -90,14 +90,6 @@
      ((consp dabbrev-data)
       dabbrev-data))))
 
-(defun my/eglot-merged-capf-setup ()
-  "Configure buffer-local CAPFs combining Eglot, dabbrev, filenames, and Tempel."
-  (setq-local completion-at-point-functions
-              (delq nil
-                    (list #'my/eglot-with-dabbrev-capf
-                          (when (fboundp 'tempel-expand) #'tempel-expand)
-                          #'comint-filename-completion))))
-
 (use-package eglot
   :ensure nil
   :hook (eglot-managed-mode . my/eglot-merged-capf-setup)
@@ -167,7 +159,7 @@
   :hook ((conf-mode prog-mode text-mode) . lv-emacs--tempel-setup-capf)
   :custom
   ;; Default template directory is ~/.emacs.d/templates
-  (tempel-path (expand-file-name "templates" user-emacs-directory)))
+  (tempel-path (expand-file-name "templates/*.eld" user-emacs-directory)))
 
 (use-package tempel-collection
   :ensure t

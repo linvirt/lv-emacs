@@ -164,8 +164,9 @@
 
 (require 'post-init-theme)
 (require 'post-init-complete)
-(require 'post-init-org)
 (require 'post-init-lang)
+(require 'post-init-tempel)
+(require 'post-init-org)
 (require 'post-init-pdf)
 (require 'post-init-ghostel)
 

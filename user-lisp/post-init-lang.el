@@ -8,6 +8,9 @@
 
 ;;; Code:
 
+;; --- Tempel is not loaded yet, declare function to prevent compiler warnings
+(declare-function my/tempel-setup-capf "post-init-tempel" ())
+
 ;; --- Prose & Visual Layout ---
 (use-package olivetti
   :ensure t
@@ -21,11 +24,6 @@
         olivetti-recall-visual-line-mode-entry-state t))
 
 ;; --- Indentation & Whitespace Cleanup ---
-(use-package indent-bars
-  :ensure t
-  ;; TODO: Revisit mode hooks when replacing legacy ansible-mode and updating YAML modes
-  :hook ((python-mode yaml-mode ansible-mode) . indent-bars-mode))
-
 (use-package stripspace
   :ensure t
   :commands stripspace-local-mode
@@ -89,6 +87,15 @@
 
 ;; --- Kubernetes ---
 
+(define-minor-mode lv-k8s-mode
+  "Lightweight Kubernetes minor mode for `yaml-ts-mode' compatible with Tempel."
+  :lighter " K8s"
+  :keymap (let ((map (make-sparse-keymap)))
+            (define-key map (kbd "C-c C-k d") #'lv-k8s-mode-open-docs)
+            map)
+  (when (fboundp 'lv-emacs--tempel-setup-capf)
+    (my/tempel-setup-capf)))
+
 (defvar lv-k8s-mode-doc-url "https://kubernetes.io/docs/reference/kubernetes-api/"
   "Base documentation URL used when inspecting Kubernetes resources.")
 
@@ -105,20 +112,11 @@
              (re-search-forward "^[[:space:]]*kind:[[:space:]]*\\S-+"
                                 (min (point-max) 4000) t)))))
 
-(define-minor-mode lv-k8s-mode
-  "Lightweight Kubernetes minor mode for `yaml-ts-mode' compatible with Tempel."
-  :lighter " K8s"
-  :keymap (let ((map (make-sparse-keymap)))
-            (define-key map (kbd "C-c C-k d") #'lv-k8s-mode-open-docs)
-            map)
-  (when (fboundp 'lv-emacs--tempel-setup-capf)
-    (lv-emacs--tempel-setup-capf)))
-
 (defun lv-k8s-mode-open-docs ()
   "Open Kubernetes reference documentation in the configured browser."
   (interactive)
   (let ((browse-url-browser-function (or (and (boundp 'k8s-search-documentation-browser-function)
-                                            k8s-search-documentation-browser-function)
+                                              k8s-search-documentation-browser-function)
                                          browse-url-browser-function)))
     (browse-url lv-k8s-mode-doc-url)))
 
@@ -159,7 +157,7 @@
             (define-key map (kbd "C-c C-a v") #'lv-ansible-set-vault-password-file)
             map)
   (when (fboundp 'lv-emacs--tempel-setup-capf)
-    (lv-emacs--tempel-setup-capf)))
+    (my/tempel-setup-capf)))
 
 (defun lv-ansible-set-vault-password-file (file)
   "Set `lv-ansible-vault-password-file' interactively to FILE."

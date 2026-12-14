@@ -4,12 +4,14 @@
 ;;;
 ;;; Commentary:
 ;; Configuration for writing modes, indentation guides, whitespace cleanup,
-;; markup/data languages, Kubernetes/Ansible tooling, Flymake, and Apheleia.
+;; markup/data languages, Kubernetes/Ansible tooling, and Apheleia.
 
 ;;; Code:
 
-;; --- Tempel is not loaded yet, declare function to prevent compiler warnings
+;; --- Forward declarations (defined in post-init-tempel / eglot) ---
 (declare-function my/tempel-setup-capf "post-init-tempel" ())
+(declare-function eglot-ensure "eglot" ())
+(declare-function eglot-current-server "eglot" ())
 
 ;; --- Prose & Visual Layout ---
 (use-package olivetti
@@ -80,22 +82,12 @@
   :defer t
   :mode ("\\.json\\'" . json-mode))
 
-;; --- Indentation & Whitespace Cleanup ---
+;; --- Indentation Guides ---
 (use-package indent-bars
   :ensure t
   :hook ((python-mode yaml-ts-mode) . indent-bars-mode))
 
 ;; --- Kubernetes ---
-
-(define-minor-mode lv-k8s-mode
-  "Lightweight Kubernetes minor mode for `yaml-ts-mode' compatible with Tempel."
-  :lighter " K8s"
-  :keymap (let ((map (make-sparse-keymap)))
-            (define-key map (kbd "C-c C-k d") #'lv-k8s-mode-open-docs)
-            map)
-  (when (fboundp 'lv-emacs--tempel-setup-capf)
-    (my/tempel-setup-capf)))
-
 (defvar lv-k8s-mode-doc-url "https://kubernetes.io/docs/reference/kubernetes-api/"
   "Base documentation URL used when inspecting Kubernetes resources.")
 
@@ -111,6 +103,15 @@
                                 (min (point-max) 4000) t)
              (re-search-forward "^[[:space:]]*kind:[[:space:]]*\\S-+"
                                 (min (point-max) 4000) t)))))
+
+(define-minor-mode lv-k8s-mode
+  "Lightweight Kubernetes minor mode for `yaml-ts-mode' compatible with Tempel."
+  :lighter " K8s"
+  :keymap (let ((map (make-sparse-keymap)))
+            (define-key map (kbd "C-c C-k d") #'lv-k8s-mode-open-docs)
+            map)
+  (when (and lv-k8s-mode (fboundp 'my/tempel-setup-capf))
+    (my/tempel-setup-capf)))
 
 (defun lv-k8s-mode-open-docs ()
   "Open Kubernetes reference documentation in the configured browser."
@@ -135,7 +136,6 @@
               ("t" . kubed-transient)))
 
 ;; --- Ansible ---
-
 (defvar lv-ansible-vault-password-file nil
   "Optional path to an Ansible vault password file.")
 
@@ -156,7 +156,7 @@
   :keymap (let ((map (make-sparse-keymap)))
             (define-key map (kbd "C-c C-a v") #'lv-ansible-set-vault-password-file)
             map)
-  (when (fboundp 'lv-emacs--tempel-setup-capf)
+  (when (and lv-ansible-mode (fboundp 'my/tempel-setup-capf))
     (my/tempel-setup-capf)))
 
 (defun lv-ansible-set-vault-password-file (file)
@@ -165,12 +165,16 @@
   (setq-local lv-ansible-vault-password-file (expand-file-name file)))
 
 (defun lv-ansible-maybe-enable ()
-  "Enable `lv-ansible-mode' in `yaml-ts-mode' buffers that look like Ansible."
+  "Enable `lv-ansible-mode' and start Eglot in `yaml-ts-mode' Ansible buffers."
   (when (and (derived-mode-p 'yaml-ts-mode)
              (lv-emacs--ansible-file-p))
-    (lv-ansible-mode 1)))
+    (lv-ansible-mode 1)
+    (when (and (fboundp 'eglot-ensure)
+               (not (eglot-current-server)))
+      (eglot-ensure))))
 
-(add-hook 'yaml-ts-mode-hook #'lv-ansible-maybe-enable)
+;; Depth -90 ensures `lv-ansible-mode' is active before other YAML/Eglot hooks run
+(add-hook 'yaml-ts-mode-hook #'lv-ansible-maybe-enable -90)
 
 (use-package lv-ansible-doc
   :ensure nil
@@ -179,15 +183,7 @@
   (require 'lv-ansible-doc)
   :commands (lv-ansible-doc))
 
-;; --- Diagnostics & Formatting ---
-(use-package flymake
-  :hook (prog-mode . flymake-mode)
-  :bind
-  (:map flymake-mode-map
-        ("C-c ! l" . flymake-show-buffer-diagnostics)
-        ("C-c ! n" . flymake-goto-next-error)
-        ("C-c ! p" . flymake-goto-prev-error)))
-
+;; --- Formatting ---
 (use-package apheleia
   :ensure t
   :hook (after-init . apheleia-global-mode)
@@ -198,3 +194,4 @@
 
 (provide 'post-init-lang)
 ;;; post-init-lang.el ends here
+

@@ -3,8 +3,7 @@
 ;;; LV-Emacs --- Completion, Help, Diagnostics & Templates
 ;;;
 ;;; Commentary:
-;; Configuration for completion UI, CAPFs, Eglot, Flymake, Eldoc, Helpful,
-;; and Tempel snippets.
+;; Configuration for completion UI, CAPFs, Eglot, Flymake, Eldoc, and Helpful.
 
 ;;; Code:
 
@@ -67,6 +66,16 @@
 ;; --- LSP (Eglot) + Dabbrev CAPF Integration ---
 (declare-function flymake-eldoc-function "flymake" (&rest _args))
 (declare-function dabbrev-capf "dabbrev" ())
+(defvar lv-ansible-mode)
+
+(defvar lv-ansible-language-server-script
+  (expand-file-name "~/.local/lib/ansible-language-server/language-server.js")
+  "Path to the Ansible language server entry script.")
+
+(defun lv-ansible--eglot-contact (_interactive)
+  "Return contact command for `ansible-language-server' when `lv-ansible-mode' is active."
+  (when (bound-and-true-p lv-ansible-mode)
+    `("node" ,lv-ansible-language-server-script "--stdio")))
 
 (defun my/eglot-with-dabbrev-capf ()
   "Combine Eglot and `dabbrev-capf' completion candidates into one table."
@@ -90,11 +99,22 @@
      ((consp dabbrev-data)
       dabbrev-data))))
 
+(defun my/eglot-merged-capf-setup ()
+  "Configure buffer-local CAPFs combining Eglot, dabbrev, filenames, and Tempel."
+  (setq-local completion-at-point-functions
+              (delq nil
+                    (list #'my/eglot-with-dabbrev-capf
+                          (when (fboundp 'tempel-expand) #'tempel-expand)
+                          #'comint-filename-completion))))
+
 (use-package eglot
   :ensure nil
   :hook (eglot-managed-mode . my/eglot-merged-capf-setup)
   :custom
-  (eglot-stay-out-of '(completion-styles)))
+  (eglot-stay-out-of '(completion-styles))
+  :config
+  (add-to-list 'eglot-server-programs
+               '(yaml-ts-mode . lv-ansible--eglot-contact)))
 
 ;; --- Diagnostics & Documentation (Flymake + Eldoc) ---
 (use-package flymake
@@ -141,29 +161,6 @@
                  (dedicated . t)
                  (window-parameters . ((no-other-window . t)
                                        (no-delete-other-windows . t))))))
-
-;; --- Snippets & Templates (Tempel) ---
-(defun lv-emacs--tempel-setup-capf ()
-  "Prepend `tempel-expand' to buffer-local `completion-at-point-functions'."
-  (setq-local completion-at-point-functions
-              (cons #'tempel-expand
-                    completion-at-point-functions)))
-
-(use-package tempel
-  :ensure t
-  :bind (("M-+" . tempel-complete)
-         ("M-*" . tempel-insert)
-         :map tempel-map
-         ("TAB" . tempel-next)
-         ("<backtab>" . tempel-previous))
-  :hook ((conf-mode prog-mode text-mode) . lv-emacs--tempel-setup-capf)
-  :custom
-  ;; Default template directory is ~/.emacs.d/templates
-  (tempel-path (expand-file-name "templates/*.eld" user-emacs-directory)))
-
-(use-package tempel-collection
-  :ensure t
-  :after tempel)
 
 (provide 'post-init-complete)
 ;;; post-init-complete.el ends here

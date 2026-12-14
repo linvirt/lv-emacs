@@ -1,11 +1,10 @@
-;;; lv-ansible-doc.el --- Ansible Doc -*- lexical-binding: t; -*-
-
 ;;; lv-ansible-doc.el --- Modern viewer for Ansible documentation -*- lexical-binding: t; -*-
 
 ;;; Commentary:
 ;; Interactive viewer for `ansible-doc' output in Emacs with Vertico/Marginalia
 ;; completion, clickable module links (FQCN and short names), keyboard
 ;; navigation between links, and back-navigation history.
+;; The code is heavily inspired by https://github.com/emacsorphanage/ansible-doc
 
 ;;; Code:
 

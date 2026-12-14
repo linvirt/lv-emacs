@@ -77,7 +77,8 @@ The `%s' placeholder is replaced with the key label."
   ;; 2. OPT-ALIST
   '((:typst-headline-offset "TYPST_HEADLINE_OFFSET" "typst-headline-offset" org-typst-headline-offset)
     (:typst-template "TYPST_TEMPLATE" nil org-typst-template-file)
-    (:typst-preamble "TYPST_PREAMBLE" nil org-typst-preamble t))
+    (:typst-preamble "TYPST_PREAMBLE" nil org-typst-preamble t)
+    (:typst-options "TYPST_OPTIONS" nil nil t))
   ;; 3. MENU-ENTRY
   '(?t "Export to Typst"
        ((?T "To temporary buffer"
@@ -808,6 +809,132 @@ already-transcoded cells and INFO is the Org export environment."
                          (expand-file-name template-file base-dir))))
     (file-relative-name abs-template base-dir)))
 
+(defun org-typst--split-top-level-tokens (text)
+  "Split TEXT on whitespace outside parentheses and double quotes."
+  (let ((len (length text))
+        (i 0)
+        (depth 0)
+        (in-quote nil)
+        (escaped nil)
+        (buf "")
+        (tokens nil))
+    (while (< i len)
+      (let ((ch (aref text i)))
+        (cond
+         (escaped
+          (setq buf (concat buf (char-to-string ch))
+                escaped nil))
+         ((and in-quote (eq ch ?\\))
+          (setq buf (concat buf (char-to-string ch))
+                escaped t))
+         ((eq ch ?\")
+          (setq in-quote (not in-quote)
+                buf (concat buf (char-to-string ch))))
+         (in-quote
+          (setq buf (concat buf (char-to-string ch))))
+         ((eq ch ?\()
+          (setq depth (1+ depth)
+                buf (concat buf (char-to-string ch))))
+         ((eq ch ?\))
+          (setq depth (max 0 (1- depth))
+                buf (concat buf (char-to-string ch))))
+         ((and (= depth 0) (memq ch '(?\s ?\t ?\n ?\r)))
+          (unless (string-empty-p buf)
+            (push buf tokens)
+            (setq buf "")))
+         (t
+          (setq buf (concat buf (char-to-string ch))))))
+      (setq i (1+ i)))
+    (unless (string-empty-p buf)
+      (push buf tokens))
+    (nreverse tokens)))
+
+(defun org-typst--parse-options-plist (raw-options)
+  "Parse RAW-OPTIONS (string or list of strings) into a plist of option lists."
+  (let* ((text (cond
+                ((listp raw-options) (mapconcat #'identity raw-options "\n"))
+                ((stringp raw-options) raw-options)
+                (t "")))
+         (tokens (org-typst--split-top-level-tokens text))
+         (plist nil)
+         (current-key nil)
+         (current-vals nil))
+    (dolist (tok tokens)
+      (if (string-prefix-p ":" tok)
+          (progn
+            (when current-key
+              (setq plist (plist-put plist current-key
+                                     (nreverse current-vals))))
+            (setq current-key (intern (downcase tok))
+                  current-vals nil))
+        (when current-key
+          (push tok current-vals))))
+    (when current-key
+      (setq plist (plist-put plist current-key
+                             (nreverse current-vals))))
+    plist))
+
+(defun org-typst--normalize-package-spec (spec)
+  "Normalize package SPEC like `preview/note-me:0.6' to `@preview/note-me:0.6'."
+  (let ((s (string-trim (or spec ""))))
+    (cond
+     ((string-prefix-p "@" s) s)
+     ((string-prefix-p "preview/" s) (concat "@" s))
+     (t s))))
+
+(defun org-typst--format-import-spec (raw-spec)
+  "Format RAW-SPEC into a Typst `#import' line.
+Supports `preview/note-me:0.6', `@preview/note-me:0.6',
+`preview/note-me:0.6(note-me, tip)', and `preview/note-me:0.6:note-me,tip'."
+  (let ((s (string-trim (or raw-spec ""))))
+    (unless (string-empty-p s)
+      (let (pkg-part syms-part)
+        (cond
+         ((string-match "\\`\\([^(]+\\)(\\([^)]*\\))\\'" s)
+          (setq pkg-part (match-string 1 s)
+                syms-part (match-string 2 s)))
+         ((string-match "\\`\\([^:]+:[^:]+\\):\\(.+\\)\\'" s)
+          (setq pkg-part (match-string 1 s)
+                syms-part (match-string 2 s)))
+         (t
+          (setq pkg-part s
+                syms-part "*")))
+        (let* ((pkg (org-typst--normalize-package-spec pkg-part))
+               (syms (let ((trimmed (string-trim (or syms-part ""))))
+                       (if (string-empty-p trimmed) "*" trimmed))))
+          (format "#import \"%s\": %s" (org-typst--escape pkg) syms))))))
+
+(defun org-typst--format-options-header (raw-options)
+  "Convert RAW-OPTIONS plist into Typst `#import' and `#set page(...)' lines."
+  (let* ((plist (org-typst--parse-options-plist raw-options))
+         (imports (plist-get plist :import))
+         (paper (car (last (plist-get plist :paper))))
+         (margin (car (last (plist-get plist :margin))))
+         (columns (car (last (plist-get plist :columns))))
+         (flipped (car (last (plist-get plist :flipped))))
+         (import-lines
+          (when imports
+            (mapconcat #'org-typst--format-import-spec imports "\n")))
+         (page-args
+          (delq nil
+                (list
+                 (let ((p (or paper "a4")))
+                   (when (org-string-nw-p p)
+                     (format "paper: %s" (org-typst--format-typst-value p))))
+                 (when margin
+                   (let ((m (org-typst--format-typst-value margin)))
+                     (when m (format "margin: %s" m))))
+                 (when columns
+                   (let ((c (org-typst--format-typst-value columns)))
+                     (when c (format "columns: %s" c))))
+                 (when flipped
+                   (let ((f (org-typst--format-typst-value flipped)))
+                     (when f (format "flipped: %s" f)))))))
+         (page-line
+          (when page-args
+            (format "#set page(%s)" (mapconcat #'identity page-args ", ")))))
+    (list :imports import-lines :page page-line)))
+
 (defun org-typst-template (contents info)
   "INFO: Wrap document CONTENTS with Typst metadata, preamble, or template."
   (let* ((title (and (plist-get info :with-title)
@@ -820,6 +947,10 @@ already-transcoded cells and INFO is the Org export environment."
          (toc (plist-get info :with-toc))
          (template-file (plist-get info :typst-template))
          (preamble (plist-get info :typst-preamble))
+         (opt-header (org-typst--format-options-header
+                      (plist-get info :typst-options)))
+         (options-imports (plist-get opt-header :imports))
+         (page-setup (plist-get opt-header :page))
          (doc-args (delq nil
                          (list
                           (when (org-string-nw-p title)
@@ -831,7 +962,8 @@ already-transcoded cells and INFO is the Org export environment."
          (meta (concat
                 (when doc-args
                   (format "#set document(%s)\n" (mapconcat #'identity doc-args ", ")))
-                "#set page(paper: \"a4\")\n"))
+                (when (org-string-nw-p page-setup)
+                  (concat page-setup "\n"))))
          (outline (cond
                    ((integerp toc) (format "#outline(depth: %d)\n\n" toc))
                    (toc "#outline()\n\n")
@@ -845,6 +977,8 @@ already-transcoded cells and INFO is the Org export environment."
                                (format "author: \"%s\"" (org-typst--escape author))
                              "author: none")))
           (concat
+           (when (org-string-nw-p options-imports)
+             (concat options-imports "\n"))
            (format "#import \"%s\": project\n" rel-path)
            (when (org-string-nw-p preamble)
              (concat (org-trim preamble) "\n\n"))
@@ -852,6 +986,8 @@ already-transcoded cells and INFO is the Org export environment."
            outline
            contents))
       (concat
+       (when (org-string-nw-p options-imports)
+         (concat options-imports "\n"))
        meta
        (when (org-string-nw-p preamble)
          (concat "\n" (org-trim preamble) "\n"))

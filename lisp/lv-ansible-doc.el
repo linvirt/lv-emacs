@@ -1,5 +1,3 @@
-;;; lv-ansible-doc.el --- Ansible Doc -*- lexical-binding: t; -*-
-
 ;;; lv-ansible-doc.el --- Modern viewer for Ansible documentation -*- lexical-binding: t; -*-
 
 ;;; Commentary:

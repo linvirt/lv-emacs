@@ -11,11 +11,9 @@
 (require 'cl-lib)
 
 (defun my/tempel-setup-capf ()
-  "Add `tempel-expand' to buffer-local `completion-at-point-functions'."
-  (unless (memq #'tempel-expand completion-at-point-functions)
-    (setq-local completion-at-point-functions
-                (cons #'tempel-expand
-                      completion-at-point-functions))))
+  "Enable Tempel completion in the current buffer."
+  (add-hook 'completion-at-point-functions
+            #'tempel-complete -90 t))
 
 (defun my/tempel-klabels (elt _fields)
   "Expand Kubernetes recommended labels.

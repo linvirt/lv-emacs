@@ -36,8 +36,10 @@ The `%s' placeholder is replaced with the key label."
   :type '(alist :key-type (string :tag "Org language")
                 :value-type (string :tag "Typst language")))
 
-(defcustom org-typst-process "typst c \"%s\""
-  "Format string for the command to compile a Typst file into a PDF."
+(defcustom org-typst-process "typst c %s %s"
+  "Format string for the command to compile a Typst file into a PDF.
+The first `%s' is replaced with the quoted input `.typ' path and
+the second `%s' with the quoted output `.pdf' path."
   :type 'string)
 
 (org-export-define-backend 'typst
@@ -74,29 +76,49 @@ The `%s' placeholder is replaced with the key label."
     (template . org-typst-template)
     (underline . org-typst-underline)
     (verbatim . org-typst-verbatim))
+
   ;; 2. OPT-ALIST
-  '((:typst-headline-offset "TYPST_HEADLINE_OFFSET" "typst-headline-offset" org-typst-headline-offset)
-    (:typst-template "TYPST_TEMPLATE" nil org-typst-template-file)
-    (:typst-preamble "TYPST_PREAMBLE" nil org-typst-preamble t)
-    (:typst-options "TYPST_OPTIONS" nil nil t))
+;; 2. OPT-ALIST
+  :options-alist
+  '((:typst-headline-offset
+     "TYPST_HEADLINE_OFFSET" nil org-typst-headline-offset)
+    (:typst-template
+     "TYPST_TEMPLATE" nil org-typst-template-file)
+    (:typst-preamble
+     "TYPST_PREAMBLE" nil org-typst-preamble newline)
+    (:typst-options
+     "TYPST_OPTIONS" nil nil newline))
+
   ;; 3. MENU-ENTRY
+  :menu-entry
   '(?t "Export to Typst"
        ((?T "To temporary buffer"
-            (lambda (a s v b) (org-typst-export-as-typst a s v)))
+            (lambda (a s v b)
+              (org-typst-export-as-typst a s v)))
         (?t "To file"
-            (lambda (a s v b) (org-typst-export-to-typst a s v)))
+            (lambda (a s v b)
+              (org-typst-export-to-typst a s v)))
         (?p "To PDF file"
-            (lambda (a s v b) (org-typst-export-to-pdf a s v)))
+            (lambda (a s v b)
+              (org-typst-export-to-pdf a s v)))
         (?o "To PDF file and open"
             (lambda (a s v b)
-              (org-open-file (org-typst-export-to-pdf a s v))))))
-  ;; 4. FILTERS-ALIST (4e argument van `org-export-define-backend')
-  '((:filter-parse-tree . org-typst-resolve-kbd-snippets)))
+              (org-open-file
+               (org-typst-export-to-pdf a s v))))))
+
+  ;; 4. FILTERS-ALIST
+  :filters-alist
+  '((:filter-parse-tree
+     org-typst-resolve-kbd-snippets)))
 
 (defun org-typst--escape (text)
   "Escape special Typst characters in plain TEXT."
   (replace-regexp-in-string
    "[#*_`$@<>\\]" "\\\\\\&" text))
+
+(defun org-typst--escape-string (text)
+  "Escape quotes and backslashes for a Typst string literal."
+  (replace-regexp-in-string "[\"\\\\]" "\\\\\\&" (or text "")))
 
 (defun org-typst--sanitize-label (raw)
   "Convert RAW identifier string into a valid Typst label identifier."
@@ -850,28 +872,36 @@ already-transcoded cells and INFO is the Org export environment."
     (nreverse tokens)))
 
 (defun org-typst--parse-options-plist (raw-options)
-  "Parse RAW-OPTIONS (string or list of strings) into a plist of option lists."
+  "Parse RAW-OPTIONS into a plist of option lists.
+Repeated options such as :import are accumulated."
   (let* ((text (cond
-                ((listp raw-options) (mapconcat #'identity raw-options "\n"))
+                ((listp raw-options)
+                 (mapconcat #'identity raw-options " "))
                 ((stringp raw-options) raw-options)
                 (t "")))
          (tokens (org-typst--split-top-level-tokens text))
          (plist nil)
          (current-key nil)
          (current-vals nil))
-    (dolist (tok tokens)
-      (if (string-prefix-p ":" tok)
-          (progn
-            (when current-key
-              (setq plist (plist-put plist current-key
-                                     (nreverse current-vals))))
-            (setq current-key (intern (downcase tok))
-                  current-vals nil))
-        (when current-key
-          (push tok current-vals))))
-    (when current-key
-      (setq plist (plist-put plist current-key
-                             (nreverse current-vals))))
+    (cl-labels
+        ((flush-option ()
+           (when current-key
+             (setq plist
+                   (plist-put
+                    plist
+                    current-key
+                    (append
+                     (plist-get plist current-key)
+                     (nreverse current-vals)))))))
+      (dolist (tok tokens)
+        (if (string-prefix-p ":" tok)
+            (progn
+              (flush-option)
+              (setq current-key (intern (downcase tok))
+                    current-vals nil))
+          (when current-key
+            (push tok current-vals))))
+      (flush-option))
     plist))
 
 (defun org-typst--normalize-package-spec (spec)
@@ -884,8 +914,8 @@ already-transcoded cells and INFO is the Org export environment."
 
 (defun org-typst--format-import-spec (raw-spec)
   "Format RAW-SPEC into a Typst `#import' line.
-Supports `preview/note-me:0.6', `@preview/note-me:0.6',
-`preview/note-me:0.6(note-me, tip)', and `preview/note-me:0.6:note-me,tip'."
+Supports `preview/note-me:0.6.0', `@preview/note-me:0.6.0',
+`preview/note-me:0.6.0(note-me, tip)', and `preview/note-me:0.6.0:note-me,tip'."
   (let ((s (string-trim (or raw-spec ""))))
     (unless (string-empty-p s)
       (let (pkg-part syms-part)
@@ -902,8 +932,9 @@ Supports `preview/note-me:0.6', `@preview/note-me:0.6',
         (let* ((pkg (org-typst--normalize-package-spec pkg-part))
                (syms (let ((trimmed (string-trim (or syms-part ""))))
                        (if (string-empty-p trimmed) "*" trimmed))))
-          (format "#import \"%s\": %s" (org-typst--escape pkg) syms))))))
-
+          (format "#import \"%s\": %s"
+                  (org-typst--escape-string pkg)
+                  syms))))))
 (defun org-typst--format-options-header (raw-options)
   "Convert RAW-OPTIONS plist into Typst `#import' and `#set page(...)' lines."
   (let* ((plist (org-typst--parse-options-plist raw-options))
@@ -1057,7 +1088,7 @@ Supports `preview/note-me:0.6', `@preview/note-me:0.6',
   "Replace kbd export-snippets in TREE with plain-text Typst kbd calls."
   (org-element-map tree 'export-snippet
     (lambda (snippet)
-      (when-let ((label (org-typst--snippet-to-kbd snippet)))
+      (when-let* ((label (org-typst--snippet-to-kbd snippet)))
         (let ((typst-code (org-typst--format-kbd label)))
           (org-element-put-property snippet :back-end "typst")
           (org-element-put-property snippet :value typst-code)))))
@@ -1131,10 +1162,16 @@ Supports `preview/note-me:0.6', `@preview/note-me:0.6',
 
 ;;;###autoload
 (defun org-typst-compile (typst-file)
-  "Compile TYPST-FILE to a PDF using `org-typst-process'."
+  "Compile TYPST-FILE to a PDF using `org-typst-process' and return the PDF path."
   (let* ((abs-file (expand-file-name typst-file))
-         (cmd (format org-typst-process abs-file)))
-    (org-compile-file abs-file (list cmd) "pdf")))
+         (pdf-file (concat (file-name-sans-extension abs-file) ".pdf"))
+         (cmd (format org-typst-process
+                      (shell-quote-argument abs-file)
+                      (shell-quote-argument pdf-file))))
+    (org-compile-file abs-file (list cmd) "pdf")
+    pdf-file))
+
+;;;###autoload
 
 ;;;###autoload
 (defun org-typst-export-to-pdf (&optional async subtreep visible-only)
@@ -1142,7 +1179,7 @@ Supports `preview/note-me:0.6', `@preview/note-me:0.6',
   (interactive)
   (let ((outfile (org-export-output-file-name ".typ" subtreep)))
     (org-export-to-file 'typst outfile async subtreep visible-only
-                        #'org-typst-compile)))
+                        nil nil #'org-typst-compile)))
 
 (provide 'lv-ox-typst)
 ;;; lv-ox-typst.el ends here

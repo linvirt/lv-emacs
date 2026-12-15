@@ -177,10 +177,7 @@
 (add-hook 'yaml-ts-mode-hook #'lv-ansible-maybe-enable -90)
 
 (use-package lv-ansible-doc
-  :ensure nil
-  :defer t
-  :init
-  (require 'lv-ansible-doc)
+  :load-path "lisp"
   :commands (lv-ansible-doc))
 
 ;; --- Formatting ---

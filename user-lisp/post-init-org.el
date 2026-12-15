@@ -210,5 +210,9 @@
   (add-hook 'org-export-before-parsing-functions
             #'my/org-export-sh-prompt-before-parsing))
 
+(use-package lv-ox-typst
+  :load-path "lisp" 
+  :after org)
+
 (provide 'post-init-org)
 ;;; post-init-org.el ends here

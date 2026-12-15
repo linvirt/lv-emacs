@@ -22,8 +22,8 @@
 
 ;; File Handling, Backups & Auto-Revert
 (setq make-backup-files nil                   ; Do not create tilde (~) backup files
-      auto-save-default nil                   ; Do not create #auto-save# files
-      create-lockfiles nil                    ; Do not create .#lock files
+      auto-save-default t                     ; Create #auto-save# files
+      create-lockfiles t                      ; Create .#lock files
       auto-revert-interval 1                  ; Check for external file changes every 1 second
       require-final-newline t                 ; Automatically add a newline at the end of files
       bookmark-save-flag t)                   ; Save bookmarks immediately upon modification

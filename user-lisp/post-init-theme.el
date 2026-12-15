@@ -52,7 +52,6 @@
   ;; Load the preferred dark Ef theme
   (modus-themes-load-theme 'ef-bio))
 
-(load-theme 'ef-bio t)
 ;; --- Icons & UI Polish ---
 (defun lv-emacs--safe-nerd-icon (orig &rest args)
   "Call ORIG with ARGS, returning an empty string on rendering errors."

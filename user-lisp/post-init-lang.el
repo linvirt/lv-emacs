@@ -179,14 +179,14 @@
 (defun lv-emacs-setup-yaml-context ()
   "Configure Kubernetes or Ansible support for the current YAML buffer."
   (cond
-   ;; Kubernetes manifests take precedence.
    ((lv-emacs--k8s-file-p)
     (lv-k8s-mode 1))
 
-   ;; Ansible playbooks, roles and related files.
    ((lv-emacs--ansible-file-p)
     (lv-ansible-mode 1)
-    (eglot-ensure))))
+    (when (and (fboundp 'eglot-ensure)
+               (not (eglot-current-server)))
+      (eglot-ensure)))))
 
 (add-hook 'yaml-ts-mode-hook
           #'lv-emacs-setup-yaml-context)

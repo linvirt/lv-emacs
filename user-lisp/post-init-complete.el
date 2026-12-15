@@ -151,14 +151,7 @@
              tempel-previous
              tempel-done)
   :bind (("M-+" . tempel-complete)
-         ("M-*" . tempel-insert))
-  :init
-  ;; `tempel-complete' is the CAPF. `tempel-expand' is an interactive
-  ;; expansion command and should not be placed in the CAPF list.
-  ;;
-  ;; Give templates priority over generic fallback CAPFs such as Dabbrev.
-  (add-hook 'completion-at-point-functions #'tempel-complete -90))
-
+         ("M-*" . tempel-insert)))
 
 ;;; Dabbrev
 

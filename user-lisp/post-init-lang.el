@@ -127,8 +127,6 @@
              (lv-emacs--k8s-file-p))
     (lv-k8s-mode 1)))
 
-(add-hook 'yaml-ts-mode-hook #'lv-k8s-mode-maybe-enable)
-
 (use-package kubed
   :ensure t
   :bind-keymap ("C-c k" . kubed-prefix-map)
@@ -173,12 +171,25 @@
                (not (eglot-current-server)))
       (eglot-ensure))))
 
-;; Depth -90 ensures `lv-ansible-mode' is active before other YAML/Eglot hooks run
-(add-hook 'yaml-ts-mode-hook #'lv-ansible-maybe-enable -90)
-
 (use-package lv-ansible-doc
   :load-path "lisp"
   :commands (lv-ansible-doc))
+
+;; --- YAML context ---
+(defun lv-emacs-setup-yaml-context ()
+  "Configure Kubernetes or Ansible support for the current YAML buffer."
+  (cond
+   ;; Kubernetes manifests take precedence.
+   ((lv-emacs--k8s-file-p)
+    (lv-k8s-mode 1))
+
+   ;; Ansible playbooks, roles and related files.
+   ((lv-emacs--ansible-file-p)
+    (lv-ansible-mode 1)
+    (eglot-ensure))))
+
+(add-hook 'yaml-ts-mode-hook
+          #'lv-emacs-setup-yaml-context)
 
 ;; --- Formatting ---
 (use-package apheleia

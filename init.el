@@ -12,9 +12,6 @@
 ;; 1. Core Editor, File Handling & UI Behavior
 ;; ============================================================================
 
-;; Redirect custom-set-variables to a temporary file to keep init files clean
-(setq custom-file (make-temp-file "custom-init.el"))
-
 ;; General UX & Prompts
 (setq ring-bell-function 'ignore              ; Disable audible and visual error bells
       use-short-answers t                     ; Allow 'y' or 'n' instead of 'yes' or 'no'

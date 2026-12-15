@@ -102,9 +102,12 @@ When FORCE-REFRESH is non-nil, rebuild the cache from `ansible-doc'."
             matches nil t)))))))
 
 (defun lv-ansible-doc--module-annotation (module)
-  "Return completion annotation string for MODULE from cache."
-  (when-let* ((pair (assoc module lv-ansible-doc--module-cache)))
-    (concat "  " (cdr pair))))
+  "Return completion annotation for MODULE."
+  (let ((description
+         (or (gethash module lv-ansible-doc--description-cache)
+             (cdr (assoc module lv-ansible-doc--module-cache)))))
+    (when description
+      (concat "  " description))))
 
 (defun lv-ansible-doc--read-module ()
   "Prompt interactively for an Ansible module name with annotations."
@@ -283,12 +286,13 @@ When FORCE-REFRESH is non-nil, rebuild the cache from `ansible-doc'."
       (lv-ansible-doc prev t)
     (user-error "No previous Ansible module in history")))
 
-(defun lv-ansible-doc-refresh ()
-  "Reload the currently displayed module and refresh module caches."
+(defun lv-ansible-doc-refresh-cache ()
+  "Clear cached descriptions and rebuild the Ansible module list."
   (interactive)
-  (lv-ansible-doc-refresh-cache)
-  (when lv-ansible-doc--current-module
-    (lv-ansible-doc lv-ansible-doc--current-module t)))
+  (clrhash lv-ansible-doc--description-cache)
+  (let ((modules (lv-ansible-doc--list-modules t)))
+    (message "Ansible module cache refreshed (%d modules)"
+             (length modules))))
 
 ;;; Eldoc Integration
 

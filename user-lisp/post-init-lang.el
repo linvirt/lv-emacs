@@ -149,12 +149,16 @@
                            (min (point-max) 4000) t))))
 
 (define-minor-mode lv-ansible-mode
-  "Lightweight Ansible minor mode for `yaml-ts-mode' compatible with Tempel."
+  "Lightweight Ansible minor mode for `yaml-ts-mode'."
   :lighter " Ansible"
   :keymap (let ((map (make-sparse-keymap)))
-            (define-key map (kbd "C-c C-a v") #'lv-ansible-set-vault-password-file)
+            (define-key map (kbd "C-c C-a v")
+                        #'lv-ansible-set-vault-password-file)
+            (define-key map (kbd "C-c C-a d")
+                        #'lv-ansible-doc-at-point)
             map)
-  (when (and lv-ansible-mode (fboundp 'my/tempel-setup-capf))
+  (when (and lv-ansible-mode
+             (fboundp 'my/tempel-setup-capf))
     (my/tempel-setup-capf)))
 
 (defun lv-ansible-set-vault-password-file (file)
@@ -173,7 +177,8 @@
 
 (use-package lv-ansible-doc
   :load-path "lisp"
-  :commands (lv-ansible-doc))
+  :commands (lv-ansible-doc
+	     lv-ansible-doc-at-point))
 
 ;; --- YAML context ---
 (defun lv-emacs-setup-yaml-context ()

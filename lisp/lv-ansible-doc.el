@@ -171,6 +171,25 @@
   (setq buffer-read-only t)
   (setq truncate-lines nil))
 
+;;; Return Ansible module name at point
+(defun lv-ansible-doc--module-at-point ()
+  "Return the Ansible module name at point, or nil.
+
+Recognise fully qualified collection names such as
+`ansible.builtin.file' and short module names."
+  (save-excursion
+    (let ((chars "[:alnum:]_."))
+      (skip-chars-backward chars)
+      (let ((beg (point)))
+        (skip-chars-forward chars)
+        (let ((name (buffer-substring-no-properties
+                     beg (point))))
+          (when (and (not (string-empty-p name))
+                     (string-match-p
+                      "\\`[[:alpha:]_][[:alnum:]_.]*\\'"
+                      name))
+            name))))))
+
 ;;;###autoload
 (defun lv-ansible-doc (module &optional no-record)
   "Show documentation for MODULE.
@@ -207,6 +226,19 @@ When NO-RECORD is non-nil, do not push the previous module onto history."
                (lv-ansible-doc--colorize)
                (lv-ansible-doc--linkify)
                (goto-char (point-min))))))))))
+
+;;;###autoload
+(defun lv-ansible-doc-at-point ()
+  "Display Ansible documentation for the module at point.
+
+If no module is found, prompt for one interactively."
+  (interactive)
+  (let* ((name (lv-ansible-doc--module-at-point))
+         (module (and name
+                      (lv-ansible-doc--resolve-target name))))
+    (if module
+        (lv-ansible-doc module)
+      (call-interactively #'lv-ansible-doc))))
 
 (provide 'lv-ansible-doc)
 ;;; lv-ansible-doc.el ends here

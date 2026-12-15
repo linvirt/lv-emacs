@@ -41,6 +41,11 @@ This configuration includes extra minor modes, depending on the yaml-ts-mode:
 - lv-ansible-doc-mode
 - lv-k8s-mode
 
+## Org-mode to Typst Exporter
+
+Based on [ox-typst](https://github.com/jmpunkt/ox-typst), that did not work for me,
+most likely caused by my org files and setup, I wrote lv-ox-typst to convert org files to typst format.
+
 ## Templates
 
 There are some extra tempo templates available to create Kubernetes manifests,

@@ -278,4 +278,4 @@ When `:with-latex` is enabled (the Org default), inline math (`$...$`, `\(...\)`
 
 ### Citations (`org-cite`)
 
-`lv-ox-typst` registers an `org-cite` export processor named `typst`:
+`lv-ox-typst` registers an `org-cite` export processor, org-cite-register-processor. So, even citations should work as expected.

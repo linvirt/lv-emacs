@@ -8,6 +8,17 @@
 
 ;;; Code:
 
+;; --- Compile-time dependencies
+(eval-when-compile
+  (require 'org)
+  (require 'ox)
+  (require 'ox-latex))
+
+;; --- Runtime dependencies
+
+(require 'org-element)
+(require 'org-element-ast)
+
 ;; --- Core Org & LaTeX Export Configuration ---
 (use-package org
   :defer t
@@ -184,7 +195,6 @@
 
 (defun my/org-export-sh-prompt-before-parsing (backend)
   "Inject shell prompts into shell/sh/bash source blocks for BACKEND."
-  (require 'org-element)
   (when (memq backend '(html latex ascii))
     (let* ((tree (org-element-parse-buffer))
            (edits '()))
@@ -211,7 +221,7 @@
             #'my/org-export-sh-prompt-before-parsing))
 
 (use-package lv-ox-typst
-  :load-path "lisp" 
+  :load-path "lisp"
   :after org)
 
 (provide 'post-init-org)

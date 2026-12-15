@@ -9,6 +9,10 @@
 
 ;;; Code:
 
+;; Forward declaration for the lazily loaded Ghostel package.
+(declare-function ghostel-send-key "ghostel"
+                  (key &optional modifiers))
+
 ;; --- Helper Commands ---
 (defun my/ghostel-send-C-k-and-kill ()
   "Send `C-k' to Ghostel while copying from point to end of line to kill-ring."

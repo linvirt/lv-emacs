@@ -91,7 +91,7 @@
         org-insert-heading-respect-content t
         org-highlight-latex-and-related '(native)
         org-use-sub-superscripts "{}"
-        org-confirm-babel-evaluate nil)
+        org-confirm-babel-evaluate t)
 
   ;; Global export macros for keyboard keys across HTML, LaTeX, and ODT
   (setq org-export-global-macros

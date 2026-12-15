@@ -103,14 +103,11 @@
 
 (defun lv-ansible-doc--open-link (button)
   "Open documentation for the module reference stored on BUTTON."
-  (let ((raw-target (button-get button 'ansible-module-ref))
-        (current lv-ansible-doc--current-module))
-    (when-let* ((target (and raw-target
-                             (not (string-empty-p raw-target))
-                             (lv-ansible-doc--resolve-target raw-target))))
-      (when (and current (not (string= current target)))
-        (push current lv-ansible-doc--history))
-      (lv-ansible-doc target))))
+  (when-let* ((raw-target
+               (button-get button 'ansible-module-ref))
+              (target
+               (lv-ansible-doc--resolve-target raw-target)))
+    (lv-ansible-doc target)))
 
 (defun lv-ansible-doc-back ()
   "Return to the previously viewed module in history."

@@ -1,19 +1,22 @@
 ;;; post-init-lang.el --- Language support and formatters -*- lexical-binding: t; -*-
-;;;
-;;; LV-Emacs --- Prose, Markup, Data Formats & Code Tooling
-;;;
+
 ;;; Commentary:
-;; Configuration for writing modes, indentation guides, whitespace cleanup,
-;; markup/data languages, Kubernetes/Ansible tooling, and Apheleia.
+;; Configuration for writing modes, whitespace cleanup, markup and data
+;; formats, indentation guides, Kubernetes and Ansible YAML tooling, and
+;; automatic code formatting with Apheleia.
 
 ;;; Code:
 
-;; --- Forward declarations (defined in post-init-tempel / eglot) ---
+;;; Forward Declarations
+
 (declare-function my/tempel-setup-capf "post-init-tempel" ())
 (declare-function eglot-ensure "eglot" ())
-(declare-function eglot-current-server "eglot" ())
+(declare-function eglot--current-server "eglot" ())
+(declare-function lv-ansible-doc-eldoc "lv-ansible-doc" (callback &rest _ignored))
+(declare-function lv-ansible-doc-eldoc-setup "lv-ansible-doc" ())
 
-;; --- Prose & Visual Layout ---
+;;; Prose & Visual Layout
+
 (use-package olivetti
   :ensure t
   :diminish olivetti-mode
@@ -25,7 +28,8 @@
         olivetti-minimum-body-width              79
         olivetti-recall-visual-line-mode-entry-state t))
 
-;; --- Indentation & Whitespace Cleanup ---
+;;; Indentation & Whitespace Cleanup
+
 (use-package stripspace
   :ensure t
   :commands stripspace-local-mode
@@ -36,7 +40,8 @@
   (setq stripspace-only-if-initially-clean nil
         stripspace-restore-column t))
 
-;; --- Markup & Config Formats ---
+;;; Markup & Config Formats
+
 (use-package markdown-mode
   :ensure t
   :defer t
@@ -60,7 +65,8 @@
   :defer t
   :mode ("\\.ini\\'" . ini-mode))
 
-;; --- YAML, Templates & JSON ---
+;;; YAML, Templates & JSON
+
 (use-package yaml-ts-mode
   :ensure nil
   :mode "\\.ya?ml\\'"
@@ -82,12 +88,14 @@
   :defer t
   :mode ("\\.json\\'" . json-mode))
 
-;; --- Indentation Guides ---
+;;; Indentation Guides
+
 (use-package indent-bars
   :ensure t
   :hook ((python-mode yaml-ts-mode) . indent-bars-mode))
 
-;; --- Kubernetes ---
+;;; Kubernetes Tooling
+
 (defvar lv-k8s-mode-doc-url "https://kubernetes.io/docs/reference/kubernetes-api/"
   "Base documentation URL used when inspecting Kubernetes resources.")
 
@@ -104,6 +112,15 @@
              (re-search-forward "^[[:space:]]*kind:[[:space:]]*\\S-+"
                                 (min (point-max) 4000) t)))))
 
+(defun lv-k8s-mode-open-docs ()
+  "Open Kubernetes reference documentation in the configured browser."
+  (interactive)
+  (let ((browse-url-browser-function
+         (or (and (boundp 'k8s-search-documentation-browser-function)
+                  k8s-search-documentation-browser-function)
+             browse-url-browser-function)))
+    (browse-url lv-k8s-mode-doc-url)))
+
 (define-minor-mode lv-k8s-mode
   "Lightweight Kubernetes minor mode for `yaml-ts-mode' compatible with Tempel."
   :lighter " K8s"
@@ -113,27 +130,14 @@
   (when (and lv-k8s-mode (fboundp 'my/tempel-setup-capf))
     (my/tempel-setup-capf)))
 
-(defun lv-k8s-mode-open-docs ()
-  "Open Kubernetes reference documentation in the configured browser."
-  (interactive)
-  (let ((browse-url-browser-function (or (and (boundp 'k8s-search-documentation-browser-function)
-                                              k8s-search-documentation-browser-function)
-                                         browse-url-browser-function)))
-    (browse-url lv-k8s-mode-doc-url)))
-
-(defun lv-k8s-mode-maybe-enable ()
-  "Enable `lv-k8s-mode' in `yaml-ts-mode' buffers that look like Kubernetes."
-  (when (and (derived-mode-p 'yaml-ts-mode)
-             (lv-emacs--k8s-file-p))
-    (lv-k8s-mode 1)))
-
 (use-package kubed
   :ensure t
   :bind-keymap ("C-c k" . kubed-prefix-map)
   :bind (:map kubed-prefix-map
               ("t" . kubed-transient)))
 
-;; --- Ansible ---
+;;; Ansible Tooling
+
 (defvar lv-ansible-vault-password-file nil
   "Optional path to an Ansible vault password file.")
 
@@ -148,6 +152,11 @@
         (re-search-forward "^[[:space:]]*-?[[:space:]]*\\(hosts\\|tasks\\|roles\\|handlers\\|pre_tasks\\|post_tasks\\):"
                            (min (point-max) 4000) t))))
 
+(defun lv-ansible-set-vault-password-file (file)
+  "Set `lv-ansible-vault-password-file' interactively to FILE."
+  (interactive "fAnsible vault password file: ")
+  (setq-local lv-ansible-vault-password-file (expand-file-name file)))
+
 (define-minor-mode lv-ansible-mode
   "Lightweight Ansible minor mode for `yaml-ts-mode'."
   :lighter " Ansible"
@@ -157,54 +166,51 @@
             (define-key map (kbd "C-c C-a d")
                         #'lv-ansible-doc-at-point)
             map)
-  (when (and lv-ansible-mode
-             (fboundp 'my/tempel-setup-capf))
-    (my/tempel-setup-capf)))
-
-(defun lv-ansible-set-vault-password-file (file)
-  "Set `lv-ansible-vault-password-file' interactively to FILE."
-  (interactive "fAnsible vault password file: ")
-  (setq-local lv-ansible-vault-password-file (expand-file-name file)))
-
-(defun lv-ansible-maybe-enable ()
-  "Enable `lv-ansible-mode' and start Eglot in `yaml-ts-mode' Ansible buffers."
-  (when (and (derived-mode-p 'yaml-ts-mode)
-             (lv-emacs--ansible-file-p))
-    (lv-ansible-mode 1)
-    (when (and (fboundp 'eglot-ensure)
-               (not (eglot-current-server)))
-      (eglot-ensure))))
+  (if lv-ansible-mode
+      (progn
+        ;; Enable Tempel completion when available.
+        (when (fboundp 'my/tempel-setup-capf)
+          (my/tempel-setup-capf))
+        ;; Enable Ansible documentation integration via Eldoc.
+        (require 'lv-ansible-doc)
+        (lv-ansible-doc-eldoc-setup))
+    ;; Clean up buffer-local Eldoc integration when disabling the mode.
+    (remove-hook 'eldoc-documentation-functions
+                 #'lv-ansible-doc-eldoc
+                 t)))
 
 (use-package lv-ansible-doc
   :load-path "lisp"
   :commands (lv-ansible-doc
-	     lv-ansible-doc-at-point))
+             lv-ansible-doc-at-point))
 
-;; --- YAML context ---
+;;; YAML Context Detection
+
 (defun lv-emacs-setup-yaml-context ()
-  "Configure Kubernetes or Ansible support for the current YAML buffer."
-  (cond
-   ((lv-emacs--k8s-file-p)
-    (lv-k8s-mode 1))
+  "Configure Kubernetes or Ansible support for the current `yaml-ts-mode' buffer."
+  (when (derived-mode-p 'yaml-ts-mode)
+    (cond
+     ((lv-emacs--k8s-file-p)
+      (lv-k8s-mode 1))
+     ((lv-emacs--ansible-file-p)
+      (lv-ansible-mode 1)
+      ;; Start Eglot if available and no server is currently attached.
+      (when (and (fboundp 'eglot-ensure)
+                 (not (and (fboundp 'eglot--current-server)
+                           (eglot--current-server))))
+        (eglot-ensure))))))
 
-   ((lv-emacs--ansible-file-p)
-    (lv-ansible-mode 1)
-    (when (and (fboundp 'eglot-ensure)
-               (not (eglot-current-server)))
-      (eglot-ensure)))))
+(add-hook 'yaml-ts-mode-hook #'lv-emacs-setup-yaml-context)
 
-(add-hook 'yaml-ts-mode-hook
-          #'lv-emacs-setup-yaml-context)
+;;; Code Formatting
 
-;; --- Formatting ---
 (use-package apheleia
   :ensure t
   :hook (after-init . apheleia-global-mode)
   :config
-  ;; Skip formatting Jinja2 templates to avoid breaking template tags
+  ;; Skip formatting Jinja2 templates to avoid breaking template tags.
   (add-to-list 'apheleia-inhibit-functions
                (lambda () (derived-mode-p 'jinja2-mode))))
 
 (provide 'post-init-lang)
 ;;; post-init-lang.el ends here
-

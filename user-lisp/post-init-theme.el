@@ -34,7 +34,7 @@
   ((yaml-mode yaml-ts-mode lv-ansible-mode) . lv/disable-mixed-pitch))
 
 ;; --- Theme Configuration (Ef Themes via Modus Themes) ---
-(use-package ef-themes
+ (use-package ef-themes
   :ensure t
   :functions
   (ef-themes-take-over-modus-themes-mode)
@@ -50,8 +50,9 @@
                                 (2 1.17)))
   :config
   ;; Load the preferred dark Ef theme
-  (modus-themes-load-theme 'ef-elea-dark))
+  (modus-themes-load-theme 'ef-bio))
 
+(load-theme 'ef-bio t)
 ;; --- Icons & UI Polish ---
 (defun lv-emacs--safe-nerd-icon (orig &rest args)
   "Call ORIG with ARGS, returning an empty string on rendering errors."

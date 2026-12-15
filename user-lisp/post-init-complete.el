@@ -110,23 +110,13 @@
   :config
   (corfu-popupinfo-mode 1))
 
-
 ;;; Completion candidate icons
-
 (use-package kind-icon
   :ensure t
-  :catch nil
   :after corfu
-  :custom
-  ;; The variable is called `kind-icon-use-icons', without a trailing "-t".
-  (kind-icon-use-icons t)
-  (kind-icon-default-face 'corfu-default)
-  (kind-icon-blend-background nil)
-  (kind-icon-blend-frac 0.08)
   :config
   (add-to-list 'corfu-margin-formatters
                #'kind-icon-margin-formatter))
-
 
 ;;; Completion-at-point extensions
 

@@ -8,6 +8,9 @@
 
 ;;; Code:
 
+;; --- Forward declarations
+(declare-function modus-themes-load-theme "modus-themes" (theme))
+
 ;; --- Typography & Fonts ---
 (use-package emacs
   :ensure nil
@@ -33,6 +36,8 @@
 ;; --- Theme Configuration (Ef Themes via Modus Themes) ---
 (use-package ef-themes
   :ensure t
+  :functions
+  (ef-themes-take-over-modus-themes-mode)
   :init
   ;; Allow ef-themes to integrate directly with modus-themes commands and settings
   (ef-themes-take-over-modus-themes-mode 1)
@@ -74,6 +79,9 @@
 (use-package nerd-icons-completion
   :ensure t
   :after nerd-icons
+  :functions 
+  (nerd-icons-completion-mode
+   nerd-icons-completion-marginalia-setup)
   :init
   ;; Integrate nerd-icons with Marginalia completion annotations
   (add-hook 'marginalia-mode-hook #'nerd-icons-completion-marginalia-setup)

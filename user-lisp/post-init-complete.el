@@ -19,6 +19,21 @@
 
 ;;; Code:
 
+;;; External function declarations
+
+;; Corfu extensions
+(declare-function corfu-history-mode "corfu-history" (&optional arg))
+(declare-function corfu-mouse-mode "corfu-mouse" (&optional arg))
+(declare-function corfu-popupinfo-mode "corfu-popupinfo" (&optional arg))
+
+;; Kind Icon
+(declare-function kind-icon-margin-formatter "kind-icon" (metadata))
+
+;; Vertico
+(declare-function vertico-mode "vertico" (&optional arg))
+
+;; Marginalia
+(declare-function marginalia-mode "marginalia" (&optional arg))
 
 ;;; General completion behaviour and context menu
 
@@ -100,6 +115,7 @@
 
 (use-package kind-icon
   :ensure t
+  :catch nil
   :after corfu
   :custom
   ;; The variable is called `kind-icon-use-icons', without a trailing "-t".

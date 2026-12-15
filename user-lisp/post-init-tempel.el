@@ -51,6 +51,7 @@
 
 (use-package tempel
   :ensure t
+  :functions (tempel-expand)
   :bind (("M-+" . tempel-complete)
          ("M-*" . tempel-insert)
          :map tempel-map

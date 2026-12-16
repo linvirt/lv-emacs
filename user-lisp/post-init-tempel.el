@@ -13,7 +13,11 @@
 (defun my/tempel-setup-capf ()
   "Enable Tempel completion in the current buffer."
   (add-hook 'completion-at-point-functions
-            #'tempel-complete -90 t))
+            #'tempel-complete 0 t)
+
+  (when (and (bound-and-true-p lv-ansible-mode)
+             (fboundp 'my/eglot-setup-capf))
+    (my/eglot-setup-capf)))
 
 (defun my/tempel-klabels (elt _fields)
   "Expand Kubernetes recommended labels.

@@ -21,6 +21,9 @@
 
 ;;; External function declarations
 
+;; Eglot
+(declare-function eglot-completion-at-point "eglot" ())
+
 ;; Corfu extensions
 (declare-function corfu-history-mode "corfu-history" (&optional arg))
 (declare-function corfu-mouse-mode "corfu-mouse" (&optional arg))
@@ -258,6 +261,16 @@
   :custom
   (affe-count 5000))
 
+;;; Eglot and CAPF
+(defun my/eglot-setup-capf ()
+  "Prioritise Eglot completion in Ansible buffers."
+  (when (and (bound-and-true-p lv-ansible-mode)
+             (memq #'eglot-completion-at-point
+                   completion-at-point-functions))
+    (setq-local completion-at-point-functions
+                (cons #'eglot-completion-at-point
+                      (remove #'eglot-completion-at-point
+                              completion-at-point-functions)))))
 
 ;;; Eglot and language servers
 
@@ -265,7 +278,7 @@
 
 (defvar lv-ansible-language-server-script
   (expand-file-name
-   "~/.local/lib/ansible-language-server/language-server.js")
+   "~/.local/lib/ansible-language-server/server.js")
   "Path to the Ansible language server entry script.")
 
 (defun lv-ansible--eglot-contact (_interactive)
@@ -300,6 +313,7 @@ This check is only performed when `lv-ansible-mode' is active."
              eglot-format
              eglot-code-actions)
   :hook 
+  (eglot-managed-mode . my/eglot-setup-capf)
   (eglot-managed-mode . my/eglot-check-ansible-server)
   :custom
   ;; Keep control over completion matching in this configuration.

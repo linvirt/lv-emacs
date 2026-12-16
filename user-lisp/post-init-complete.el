@@ -77,6 +77,7 @@
 
 (use-package corfu
   :ensure t
+  :bind (("M-i" . completion-at-point))
   :hook (after-init . global-corfu-mode)
   :custom
   (corfu-cycle t)
@@ -298,7 +299,8 @@ This check is only performed when `lv-ansible-mode' is active."
              eglot-rename
              eglot-format
              eglot-code-actions)
-  :hook (eglot-managed-mode . my/eglot-check-ansible-server)
+  :hook 
+  (eglot-managed-mode . my/eglot-check-ansible-server)
   :custom
   ;; Keep control over completion matching in this configuration.
   (eglot-stay-out-of '(completion-styles))

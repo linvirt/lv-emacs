@@ -1,0 +1,16 @@
+diff --git a/packages/language-server/src/utils/docsFormatter.ts b/packages/language-server/src/utils/docsFormatter.ts
+--- a/packages/language-server/src/utils/docsFormatter.ts
++++ b/packages/language-server/src/utils/docsFormatter.ts
+@@ -66,12 +66,12 @@
+-    if (option.choices) {
++    if (Array.isArray(option.choices) && option.choices.length > 0) {
+         const formatted = option.choices.map((c) => `\`${c}\``);
+         sections.push(`*Choices*: [${formatted.join(', ')}]`);
+     }
+ 
+-    if (option.aliases) {
++    if (Array.isArray(option.aliases) && option.aliases.length > 0) {
+         const withBase = [name, ...option.aliases];
+         const formatted = withBase.map((a) => `\`${a}\``);
+         sections.push(`*Aliases*: [${formatted.join(', ')}]`);
+     }

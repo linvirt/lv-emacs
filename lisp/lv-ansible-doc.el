@@ -121,17 +121,59 @@ When FORCE-REFRESH is non-nil, rebuild the cache from `ansible-doc'."
              (annotation-function . lv-ansible-doc--module-annotation))
          (complete-with-action action modules string pred))))))
 
+;;; Tree-sitter 
+
+(defun lv-ansible-doc--yaml-pair-at-point ()
+  "Return the YAML mapping pair whose key contains point."
+  (when (and (derived-mode-p 'yaml-ts-mode)
+             (treesit-ready-p 'yaml))
+    (let ((node (treesit-node-at (point) 'yaml))
+          (pos (point))
+          result)
+      (while (and node (not result))
+        (when (member (treesit-node-type node)
+                      '("block_mapping_pair" "flow_pair"))
+          (let ((key (treesit-node-child-by-field-name
+                      node "key")))
+            (when (and key
+                       (<= (treesit-node-start key) pos)
+                       (< pos (treesit-node-end key)))
+              (setq result node))))
+        (setq node (treesit-node-parent node)))
+      result)))
+
 (defun lv-ansible-doc--module-at-point ()
-  "Return the Ansible module name candidate at point, or nil."
-  (save-excursion
-    (let ((chars "[:alnum:]_."))
-      (skip-chars-backward chars)
-      (let ((beg (point)))
-        (skip-chars-forward chars)
-        (let ((name (buffer-substring-no-properties beg (point))))
-          (when (and (not (string-empty-p name))
-                     (string-match-p "\\`[[:alpha:]_][[:alnum:]_.]*\\'" name))
-            name))))))
+  "Return an Ansible module name at point, or nil.
+
+Only recognise module names appearing as YAML mapping keys.
+The current buffer must use `yaml-ts-mode'."
+  (when-let*
+      ((pair (lv-ansible-doc--yaml-pair-at-point))
+       (key (treesit-node-child-by-field-name pair "key"))
+       (name (string-trim (treesit-node-text key t))))
+
+    (when (string-match-p
+           "\\`[[:alpha:]_][[:alnum:]_.]*\\'"
+           name)
+      name)))
+
+;;; Module at point
+
+(defun lv-ansible-doc--module-at-point ()
+  "Return an Ansible module name at point, or nil.
+
+Only recognise module names appearing as YAML mapping keys.
+The current buffer must use `yaml-ts-mode'."
+  (when-let*
+      ((pair (lv-ansible-doc--yaml-pair-at-point))
+       (key (treesit-node-child-by-field-name pair "key"))
+       (name (string-trim (treesit-node-text key t))))
+
+    (when (string-match-p
+           "\\`[[:alpha:]_][[:alnum:]_.]*\\'"
+           name)
+      name)))
+
 
 ;;; JSON Parsing & Asynchronous Description Fetch
 

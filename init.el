@@ -4,7 +4,7 @@
 ;;;
 ;;; Commentary:
 ;; Main initialization file for core editor settings, built-in packages,
-;; and modular post-init configurations.
+;; and modular post-init configurations[cite: 6].
 
 ;;; Code:
 
@@ -15,15 +15,15 @@
 ;; General UX & Prompts
 (setq ring-bell-function 'ignore              ; Disable audible and visual error bells
       use-short-answers t                     ; Allow 'y' or 'n' instead of 'yes' or 'no'
-      confirm-nonexistent-file-or-buffer nil) ; Create new files/buffers without confirmation
+      confirm-nonexistent-file-or-buffer nil) ; Create new files/buffers without confirmation[cite: 6]
 
 ;; File Handling, Backups & Auto-Revert
 (setq make-backup-files nil                   ; Do not create tilde (~) backup files
       auto-save-default t                     ; Create #auto-save# files
-      create-lockfiles t                      ; Create .#lock files
+      create-lockfiles t                      ; Create .#lock files for concurrent edit safety
       auto-revert-interval 1                  ; Check for external file changes every 1 second
       require-final-newline t                 ; Automatically add a newline at the end of files
-      bookmark-save-flag t)                   ; Save bookmarks immediately upon modification
+      bookmark-save-flag t)                   ; Save bookmarks immediately upon modification[cite: 6]
 
 ;; Window Management & Scrolling
 (setq scroll-margin 1                         ; Keep at least 1 line visible above/below cursor
@@ -35,19 +35,19 @@
       split-width-threshold 160               ; Only split vertically if width >= 160 columns
       window-combination-resize t             ; Resize windows proportionally when splitting
       pop-up-windows nil                      ; Prevent automatic new windows for pop-ups
-      temp-buffer-max-height 8)               ; Limit max height of temporary buffers to 8 lines
+      temp-buffer-max-height 8)               ; Limit max height of temporary buffers to 8 lines[cite: 6]
 
 ;; Editing & Text Formatting
 (setq indent-tabs-mode nil                    ; Use spaces instead of tabs for indentation
       tab-width 4                             ; Display tab characters as 4 spaces wide
       fill-column 79                          ; Set line-wrap/fill width to 79 characters
       sentence-end-double-space nil           ; Single space after period ends a sentence
-      text-mode-ispell-word-completion nil)   ; Disable default Ispell completion in text-mode
+      text-mode-ispell-word-completion nil)   ; Disable default Ispell completion in text-mode[cite: 6]
 
 ;; Global Minor Modes (UI & Editing)
 (column-number-mode 1)                        ; Show column number in the mode-line
 (electric-indent-mode 1)                      ; Automatically indent on newline
-(global-display-line-numbers-mode -1)         ; Explicitly disable global line numbers
+(global-display-line-numbers-mode -1)         ; Explicitly disable global line numbers[cite: 6]
 
 ;; ============================================================================
 ;; 2. Built-in Packages (via use-package)
@@ -56,17 +56,17 @@
 ;; Replace selected text when typing
 (use-package delsel
   :ensure nil
-  :hook (after-init . delete-selection-mode))
+  :hook (after-init . delete-selection-mode))[cite: 6]
 
 ;; Automatically close brackets and quotes
 (use-package elec-pair
   :ensure nil
-  :hook (after-init . electric-pair-mode))
+  :hook (after-init . electric-pair-mode))[cite: 6]
 
 ;; Highlight matching parentheses
 (use-package paren
   :ensure nil
-  :hook (after-init . show-paren-mode))
+  :hook (after-init . show-paren-mode))[cite: 6]
 
 ;; Persist minibuffer history across sessions
 (use-package savehist
@@ -74,7 +74,7 @@
   :init
   (savehist-mode 1)
   :config
-  (setq savehist-autosave-interval 60))       ; Auto-save minibuffer history every 60 seconds
+  (setq savehist-autosave-interval 60))       ; Auto-save minibuffer history every 60 seconds[cite: 6]
 
 ;; Track recently opened files
 (use-package recentf
@@ -84,7 +84,7 @@
   :config
   (setq recentf-max-saved-items 200           ; Store up to 200 recent files
         recentf-max-menu-items 25
-        recentf-exclude '("/tmp/" "/ssh:" "\\.git/" "elpa/")))
+        recentf-exclude '("/tmp/" "/ssh:" "\\.git/" "elpa/")))[cite: 6]
 
 ;; Enhanced buffer management
 (use-package ibuffer
@@ -111,15 +111,16 @@
           (mark " "
                 (name 16 -1) " "
                 filename))
-        ;; Group buffers by major mode
+        ;; Group buffers by major mode (matching `yaml-ts-mode' used in `post-init-lang.el')
         ibuffer-saved-filter-groups
         '(("default"
            ("Org"        (mode . org-mode))
-           ("YAML"       (mode . yaml-mode))
+           ("YAML"       (or (mode . yaml-ts-mode)
+                             (mode . yaml-mode)))
            ("Emacs Lisp" (mode . emacs-lisp-mode))
            ("Python"     (mode . python-mode))
            ("Text"       (mode . text-mode))
-           ("Dired"      (mode . dired-mode))))))
+           ("Dired"      (mode . dired-mode))))))[cite: 2, 6]
 
 ;; Make duplicate buffer names unique using directory paths
 (use-package uniquify
@@ -128,7 +129,7 @@
   (setq uniquify-buffer-name-style      'reverse
         uniquify-separator              " • "
         uniquify-after-kill-buffer-flag t
-        uniquify-ignore-buffers-re      "^\\*"))
+        uniquify-ignore-buffers-re      "^\\*"))[cite: 6]
 
 ;; Display available keybindings in a popup
 (use-package which-key
@@ -142,7 +143,7 @@
         which-key-idle-delay 1.0
         which-key-idle-secondary-delay 0.25
         which-key-add-column-padding 1
-        which-key-max-description-length 40))
+        which-key-max-description-length 40))[cite: 6]
 
 ;; Browse Unix man pages without external dependencies
 (use-package woman
@@ -150,7 +151,7 @@
   :defer t
   :config
   (with-eval-after-load 'man
-    (defvaralias 'woman-topic-history 'Man-topic-history)))
+    (defvaralias 'woman-topic-history 'Man-topic-history)))[cite: 6]
 
 ;; ============================================================================
 ;; 3. Custom Load Paths & Modular Configuration
@@ -159,13 +160,15 @@
 (add-to-list 'load-path (expand-file-name "lisp" user-emacs-directory))
 (add-to-list 'load-path (expand-file-name "user-lisp" user-emacs-directory))
 
+;; Load `post-init-tempel' before `post-init-lang' so `my/tempel-setup-capf'
+;; is already defined when YAML/Kubernetes/Ansible modes initialize.
 (require 'post-init-theme)
 (require 'post-init-complete)
-(require 'post-init-lang)
 (require 'post-init-tempel)
+(require 'post-init-lang)
 (require 'post-init-org)
 (require 'post-init-pdf)
-(require 'post-init-ghostel)
+(require 'post-init-ghostel)[cite: 2, 5, 6]
 
 (provide 'init)
 ;;; init.el ends here

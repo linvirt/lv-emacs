@@ -4,17 +4,23 @@
 ;;;
 ;;; Commentary:
 ;; Central configuration for Tempel, template collections, CAPF integration,
-;; and custom template elements (such as Kubernetes labels).
+;; and custom template elements (such as Kubernetes labels)[cite: 5].
 
 ;;; Code:
 
-(require 'cl-lib)
+(require 'cl-lib)[cite: 5]
+
+(defvar lv-ansible-mode)
+(declare-function my/eglot-setup-capf "post-init-complete" ())
 
 (defun my/tempel-setup-capf ()
   "Enable Tempel completion in the current buffer."
+  ;; Register at depth 0 so Tempel participates early in `completion-at-point-functions'.
   (add-hook 'completion-at-point-functions
             #'tempel-complete 0 t)
 
+  ;; Re-apply Eglot CAPF priority in Ansible buffers after adding Tempel so
+  ;; LSP completion remains preferred over template completion.
   (when (and (bound-and-true-p lv-ansible-mode)
              (fboundp 'my/eglot-setup-capf))
     (my/eglot-setup-capf)))
@@ -34,6 +40,8 @@
               (if reference-p
                   `(s ,name)
                 `(p ,prompt ,name)))))
+      ;; Return a Tempel `l' (list) element composed of literal lines,
+      ;; newlines (`n'), and field prompts (`p') or saved references (`s').
       (cons
        'l
        (list
@@ -63,6 +71,7 @@
   :custom
   (tempel-path (expand-file-name "templates/*.eld" user-emacs-directory))
   :config
+  ;; Register custom `(klabels ...)' and `(klabels-ref ...)' template elements.
   (add-to-list 'tempel-user-elements #'my/tempel-klabels))
 
 (use-package tempel-collection

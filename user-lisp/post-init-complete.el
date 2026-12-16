@@ -42,23 +42,17 @@
 
 (use-package emacs
   :ensure nil
-  :custom 
+  :custom
+  (tab-always-indent 'complete)
+  (enable-recursive-minibuffers t)
   (read-extended-command-predicate #'command-completion-default-include-p)
   (minibuffer-prompt-properties
    '(read-only t cursor-intangible t face minibuffer-prompt))
   :config
-  (setq tab-always-indent 'complete
-      enable-recursive-minibuffers t)
-
   ;; On Emacs 30 and newer, do not add Ispell completion automatically to
   ;; text-mode buffers. `cape-dict' can be used explicitly if desired.
   (when (boundp 'text-mode-ispell-word-completion)
-    (setq text-mode-ispell-word-completion nil))
-
-  ;; Hide commands from M-x when they do not apply to the current buffer.
-  (when (boundp 'read-extended-command-predicate)
-    (setq read-extended-command-predicate
-          #'command-completion-default-include-p)))
+    (setq text-mode-ispell-word-completion nil)))
 
 ;;; Better help buffers
 
@@ -74,7 +68,6 @@
          ([remap describe-key]      . helpful-key)
          ([remap describe-command]  . helpful-command)
          ("C-c C-d"                 . helpful-at-point)))
-
 
 ;;; In-buffer completion with Corfu
 
@@ -115,6 +108,7 @@
   (corfu-popupinfo-mode 1))
 
 ;;; Completion candidate icons
+
 (use-package kind-icon
   :ensure t
   :after corfu
@@ -171,7 +165,6 @@
                   tags-table-mode))
     (add-to-list 'dabbrev-ignored-buffer-modes mode)))
 
-
 ;;; Completion matching
 
 (use-package orderless
@@ -191,7 +184,6 @@
 
   (completion-ignore-case t))
 
-
 ;;; Consult commands
 
 (use-package consult
@@ -208,19 +200,18 @@
          ([remap Info-search]  . consult-info)
          ([remap list-buffers] . ibuffer)))
 
-
 ;;; Minibuffer completion with Vertico
 
 (use-package vertico
   :ensure t
   :demand t
-  :config
-  (setq read-buffer-completion-ignore-case t)
-  (setq read-file-name-completion-ignore-case t)
   :custom
   (vertico-cycle t)
   :init
-  (vertico-mode 1))
+  (vertico-mode 1)
+  :config
+  (setq read-buffer-completion-ignore-case t
+        read-file-name-completion-ignore-case t))
 
 (use-package vertico-multiform
   :ensure nil
@@ -230,7 +221,6 @@
               ("DEL"   . vertico-directory-delete-char)
               ("M-DEL" . vertico-directory-delete-word))
   :hook (rfn-eshadow-update-overlay . vertico-directory-tidy))
-
 
 ;;; Minibuffer annotations
 
@@ -242,13 +232,14 @@
   :init
   (marginalia-mode 1)
   :config
+  ;; Keep these face overrides in `:config' so they apply after Marginalia loads,
+  ;; while keeping in mind that fixed colors may need adjustment across themes.
   (set-face-attribute 'marginalia-documentation nil
                       :inherit nil
                       :slant 'italic
                       :foreground "grey43")
   (set-face-attribute 'marginalia-key nil
                       :foreground "#00ff5f"))
-
 
 ;;; File and directory search
 
@@ -262,15 +253,24 @@
   (affe-count 5000))
 
 ;;; Eglot and CAPF
+
+(defvar lv-k8s-mode)
+
 (defun my/eglot-setup-capf ()
-  "Prioritise Eglot completion in Ansible buffers."
-  (when (and (bound-and-true-p lv-ansible-mode)
+  "Prioritise Eglot completion in Ansible and Kubernetes buffers."
+  (when (and (or (bound-and-true-p lv-ansible-mode)
+                 (bound-and-true-p lv-k8s-mode))
              (memq #'eglot-completion-at-point
                    completion-at-point-functions))
     (setq-local completion-at-point-functions
                 (cons #'eglot-completion-at-point
                       (remove #'eglot-completion-at-point
                               completion-at-point-functions)))))
+
+;; Hook into both mode hooks and `eglot-managed-mode-hook' so CAPF ordering
+;; applies regardless of whether Eglot or the minor mode is activated first.
+(add-hook 'lv-k8s-mode-hook #'my/eglot-setup-capf)
+(add-hook 'lv-ansible-mode-hook #'my/eglot-setup-capf)
 
 ;;; Eglot and language servers
 
@@ -303,6 +303,17 @@ This check is only performed when `lv-ansible-mode' is active."
              lv-ansible-language-server-script)
      :warning)))
 
+(defun my/yaml-eglot-contact (_interactive)
+  "Return the appropriate YAML language server command."
+  (cond
+   ((bound-and-true-p lv-ansible-mode)
+    (list "node"
+          lv-ansible-language-server-script
+          "--stdio"))
+
+   ((bound-and-true-p lv-k8s-mode)
+    '("yaml-language-server" "--stdio"))))
+
 (use-package eglot
   :ensure nil
   :commands (eglot
@@ -312,7 +323,7 @@ This check is only performed when `lv-ansible-mode' is active."
              eglot-rename
              eglot-format
              eglot-code-actions)
-  :hook 
+  :hook
   (eglot-managed-mode . my/eglot-setup-capf)
   (eglot-managed-mode . my/eglot-check-ansible-server)
   :custom
@@ -320,8 +331,7 @@ This check is only performed when `lv-ansible-mode' is active."
   (eglot-stay-out-of '(completion-styles))
   :config
   (add-to-list 'eglot-server-programs
-               '(yaml-ts-mode . lv-ansible--eglot-contact)))
-
+               '(yaml-ts-mode . my/yaml-eglot-contact)))
 
 ;;; Diagnostics with Flymake
 
@@ -339,7 +349,6 @@ This check is only performed when `lv-ansible-mode' is active."
   :hook (flymake-mode . my/flymake-eldoc-setup)
   :custom
   (flymake-no-changes-timeout 0.5))
-
 
 ;;; Documentation with Eldoc
 
@@ -385,7 +394,5 @@ This check is only performed when `lv-ansible-mode' is active."
       . ((no-other-window . t)
          (no-delete-other-windows . t))))))
 
-
 (provide 'post-init-complete)
-
 ;;; post-init-complete.el ends here

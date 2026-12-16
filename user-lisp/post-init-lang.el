@@ -100,17 +100,29 @@
   "Base documentation URL used when inspecting Kubernetes resources.")
 
 (defun lv-emacs--k8s-file-p ()
-  "Return non-nil if the current buffer likely contains a Kubernetes manifest."
-  (or (and buffer-file-name
-           (string-match-p
-            "/\\(k8s\\|kubernetes\\|manifests?\\|deploy\\|deployments?\\|charts?\\)/"
-            (file-truename buffer-file-name)))
-      (save-excursion
-        (goto-char (point-min))
-        (and (re-search-forward "^[[:space:]]*apiVersion:[[:space:]]*\\S-+"
-                                (min (point-max) 4000) t)
-             (re-search-forward "^[[:space:]]*kind:[[:space:]]*\\S-+"
-                                (min (point-max) 4000) t)))))
+  "Return non-nil if the current buffer contains a Kubernetes manifest."
+  (or
+   ;; Check path before resolving symlinks (`file-truename') to avoid
+   ;; unnecessary filesystem or TRAMP latency.
+   (and buffer-file-name
+        (string-match-p
+         "/\\(k8s\\|kubernetes\\|manifests?\\|deploy\\|deployments?\\|charts?\\)/"
+         buffer-file-name))
+
+   ;; Detect Kubernetes manifests by content.
+   (save-excursion
+     (let ((limit (min (point-max) 4000)))
+       (and
+        (progn
+          (goto-char (point-min))
+          (re-search-forward
+           "^[[:space:]]*apiVersion:[[:space:]]*\\S-+"
+           limit t))
+        (progn
+          (goto-char (point-min))
+          (re-search-forward
+           "^[[:space:]]*kind:[[:space:]]*\\S-+"
+           limit t)))))))
 
 (defun lv-k8s-mode-open-docs ()
   "Open Kubernetes reference documentation in the configured browser."
@@ -124,11 +136,35 @@
 (define-minor-mode lv-k8s-mode
   "Lightweight Kubernetes minor mode for `yaml-ts-mode' compatible with Tempel."
   :lighter " K8s"
+  ;; Use `C-c C-k' for Kubernetes commands to avoid colliding with
+  ;; Ansible's `C-c C-a' prefix.
   :keymap (let ((map (make-sparse-keymap)))
+            (define-key map (kbd "C-c C-k a") #'lv-k8s-doc-at-point)
             (define-key map (kbd "C-c C-k d") #'lv-k8s-mode-open-docs)
             map)
-  (when (and lv-k8s-mode (fboundp 'my/tempel-setup-capf))
+  (when (and lv-k8s-mode
+             (fboundp 'my/tempel-setup-capf))
     (my/tempel-setup-capf)))
+
+(use-package lv-k8s-doc
+  :ensure nil
+  :load-path "lisp"
+  :commands (lv-k8s-doc-at-point
+             lv-k8s-doc-refresh)
+  :autoload (lv-k8s-doc-eldoc-setup
+             lv-k8s-doc-eldoc))
+
+(defun my/k8s-eldoc-setup ()
+  "Configure Kubernetes Eldoc in the current buffer."
+  (if (bound-and-true-p lv-k8s-mode)
+      ;; Load with `NOERROR' so a missing local library does not break
+      ;; enabling `lv-k8s-mode'.
+      (when (require 'lv-k8s-doc nil t)
+        (lv-k8s-doc-eldoc-setup))
+    (remove-hook 'eldoc-documentation-functions
+                 #'lv-k8s-doc-eldoc
+                 t)))
+(add-hook 'lv-k8s-mode-hook #'my/k8s-eldoc-setup)
 
 (use-package kubed
   :ensure t
@@ -146,7 +182,7 @@
   (or (and buffer-file-name
            (string-match-p
             "/\\(playbooks?\\|roles?\\|tasks?\\|handlers?\\|vars\\|defaults\\|group_vars\\|host_vars\\|inventories?\\)/"
-            (file-truename buffer-file-name)))
+            buffer-file-name))
       (save-excursion
         (goto-char (point-min))
         (re-search-forward "^[[:space:]]*-?[[:space:]]*\\(hosts\\|tasks\\|roles\\|handlers\\|pre_tasks\\|post_tasks\\):"
@@ -171,15 +207,17 @@
         ;; Enable Tempel completion when available.
         (when (fboundp 'my/tempel-setup-capf)
           (my/tempel-setup-capf))
-        ;; Enable Ansible documentation integration via Eldoc.
-        (require 'lv-ansible-doc)
-        (lv-ansible-doc-eldoc-setup))
+        ;; Enable Ansible documentation integration via Eldoc without failing
+        ;; if the local helper library is absent.
+        (when (require 'lv-ansible-doc nil t)
+          (lv-ansible-doc-eldoc-setup)))
     ;; Clean up buffer-local Eldoc integration when disabling the mode.
     (remove-hook 'eldoc-documentation-functions
                  #'lv-ansible-doc-eldoc
                  t)))
 
 (use-package lv-ansible-doc
+  :ensure nil
   :load-path "lisp"
   :commands (lv-ansible-doc
              lv-ansible-doc-at-point))
@@ -191,7 +229,8 @@
   (when (derived-mode-p 'yaml-ts-mode)
     (cond
      ((lv-emacs--k8s-file-p)
-      (lv-k8s-mode 1))
+      (lv-k8s-mode 1)
+      (eglot-ensure))
      ((lv-emacs--ansible-file-p)
       (lv-ansible-mode 1)
       ;; Start Eglot if available and no server is currently attached.

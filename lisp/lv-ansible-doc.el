@@ -12,6 +12,7 @@
 (require 'ansi-color)
 (require 'button)
 (require 'subr-x)
+(require 'treesit)
 
 ;;; Customization & Faces
 
@@ -34,6 +35,9 @@
 
 (defvar lv-ansible-doc--module-cache nil
   "Cached alist of (FQCN . DESCRIPTION) pairs for Ansible modules.")
+
+(defvar lv-ansible-doc--short-name-index nil
+  "Cached hash table mapping short module names to lists of matching FQCNs.")
 
 (defvar lv-ansible-doc--description-cache
   (make-hash-table :test #'equal)
@@ -59,33 +63,49 @@
 
 ;;; Module Discovery & Resolution
 
+(defun lv-ansible-doc--rebuild-short-name-index (modules)
+  "Build and cache a short-name lookup table from MODULES."
+  (let ((index (make-hash-table :test #'equal)))
+    (dolist (entry modules)
+      (let* ((fqcn (car entry))
+             (parts (split-string fqcn "\\."))
+             (short-name (car (last parts))))
+        (when (and short-name (not (string-empty-p short-name)))
+          (puthash short-name
+                   (cons fqcn (gethash short-name index))
+                   index))))
+    (maphash (lambda (k v)
+               (puthash k (nreverse v) index))
+             index)
+    (setq lv-ansible-doc--short-name-index index)))
+
 (defun lv-ansible-doc--list-modules (&optional force-refresh)
   "Return an alist of (FQCN . DESCRIPTION), caching the result.
 When FORCE-REFRESH is non-nil, rebuild the cache from `ansible-doc'."
   (when force-refresh
-    (setq lv-ansible-doc--module-cache nil))
+    (setq lv-ansible-doc--module-cache nil
+          lv-ansible-doc--short-name-index nil))
   (or lv-ansible-doc--module-cache
-      (setq lv-ansible-doc--module-cache
-            (delq nil
-                  (mapcar
-                   (lambda (line)
-                     (when (string-match
-                            "\\`\\([^[:space:]]+\\)[[:space:]]+\\(.+\\)\\'"
-                            line)
-                       (cons (match-string 1 line)
-                             (match-string 2 line))))
-                   (process-lines
-                    lv-ansible-doc-command
-                    "-t" "module" "-l"))))))
+      (let ((parsed
+             (setq lv-ansible-doc--module-cache
+                   (delq nil
+                         (mapcar
+                          (lambda (line)
+                            (when (string-match
+                                   "\\`\\([^[:space:]]+\\)[[:space:]]+\\(.+\\)\\'"
+                                   line)
+                              (cons (match-string 1 line)
+                                    (match-string 2 line))))
+                          (process-lines
+                           lv-ansible-doc-command
+                           "-t" "module" "-l"))))))
+        (lv-ansible-doc--rebuild-short-name-index parsed)
+        parsed)))
 
 (defun lv-ansible-doc--short-name-matches (short-name)
   "Return all cached FQCNs whose module leaf name equals SHORT-NAME."
-  (let ((suffix (concat "." short-name))
-        matches)
-    (dolist (entry (lv-ansible-doc--list-modules) (nreverse matches))
-      (let ((fqcn (car entry)))
-        (when (string-suffix-p suffix fqcn)
-          (push fqcn matches))))))
+  (lv-ansible-doc--list-modules)
+  (gethash short-name lv-ansible-doc--short-name-index))
 
 (defun lv-ansible-doc--resolve-target (name)
   "Resolve NAME (an FQCN or short module name) to a target FQCN or nil."
@@ -121,7 +141,7 @@ When FORCE-REFRESH is non-nil, rebuild the cache from `ansible-doc'."
              (annotation-function . lv-ansible-doc--module-annotation))
          (complete-with-action action modules string pred))))))
 
-;;; Tree-sitter 
+;;; Tree-sitter Module Detection
 
 (defun lv-ansible-doc--yaml-pair-at-point ()
   "Return the YAML mapping pair whose key contains point."
@@ -137,7 +157,7 @@ When FORCE-REFRESH is non-nil, rebuild the cache from `ansible-doc'."
                       node "key")))
             (when (and key
                        (<= (treesit-node-start key) pos)
-                       (< pos (treesit-node-end key)))
+                       (<= pos (treesit-node-end key)))
               (setq result node))))
         (setq node (treesit-node-parent node)))
       result)))
@@ -151,29 +171,10 @@ The current buffer must use `yaml-ts-mode'."
       ((pair (lv-ansible-doc--yaml-pair-at-point))
        (key (treesit-node-child-by-field-name pair "key"))
        (name (string-trim (treesit-node-text key t))))
-
     (when (string-match-p
            "\\`[[:alpha:]_][[:alnum:]_.]*\\'"
            name)
       name)))
-
-;;; Module at point
-
-(defun lv-ansible-doc--module-at-point ()
-  "Return an Ansible module name at point, or nil.
-
-Only recognise module names appearing as YAML mapping keys.
-The current buffer must use `yaml-ts-mode'."
-  (when-let*
-      ((pair (lv-ansible-doc--yaml-pair-at-point))
-       (key (treesit-node-child-by-field-name pair "key"))
-       (name (string-trim (treesit-node-text key t))))
-
-    (when (string-match-p
-           "\\`[[:alpha:]_][[:alnum:]_.]*\\'"
-           name)
-      name)))
-
 
 ;;; JSON Parsing & Asynchronous Description Fetch
 
@@ -226,9 +227,13 @@ The current buffer must use `yaml-ts-mode'."
                                         (lv-ansible-doc--parse-json-description module)))
                              (puthash module description
                                       lv-ansible-doc--description-cache)
+                             ;; Refresh Eldoc only if the originating buffer still
+                             ;; points to the same module.
                              (when (buffer-live-p source-buffer)
                                (with-current-buffer source-buffer
-                                 (when (bound-and-true-p eldoc-mode)
+                                 (when (and (bound-and-true-p eldoc-mode)
+                                            (equal (lv-ansible-doc--module-at-point)
+                                                   module))
                                    (eldoc-print-current-symbol-info)))))
                          (error
                           (display-warning
@@ -277,6 +282,8 @@ The current buffer must use `yaml-ts-mode'."
 (defun lv-ansible-doc--linkify ()
   "Turn FQCNs and known short module names into interactive buttons."
   (let ((inhibit-read-only t))
+    ;; Ensure the short-name index is populated once before scanning the buffer.
+    (lv-ansible-doc--list-modules)
     ;; First linkify full FQCNs (namespace.collection.module).
     (save-excursion
       (goto-char (point-min))
@@ -295,7 +302,7 @@ The current buffer must use `yaml-ts-mode'."
               (short-name (match-string-no-properties 1)))
           (when (and (not (lv-ansible-doc--in-header-line-p start))
                      (not (button-at start))
-                     (lv-ansible-doc--short-name-matches short-name))
+                     (gethash short-name lv-ansible-doc--short-name-index))
             (lv-ansible-doc--make-module-button start end short-name)))))))
 
 (defun lv-ansible-doc--open-link (button)
@@ -328,13 +335,12 @@ The current buffer must use `yaml-ts-mode'."
       (lv-ansible-doc prev t)
     (user-error "No previous Ansible module in history")))
 
-(defun lv-ansible-doc-refresh-cache ()
-  "Clear cached descriptions and rebuild the Ansible module list."
+(defun lv-ansible-doc-refresh ()
+  "Reload documentation for the currently displayed Ansible module."
   (interactive)
-  (clrhash lv-ansible-doc--description-cache)
-  (let ((modules (lv-ansible-doc--list-modules t)))
-    (message "Ansible module cache refreshed (%d modules)"
-             (length modules))))
+  (unless lv-ansible-doc--current-module
+    (user-error "No Ansible module displayed in this buffer"))
+  (lv-ansible-doc lv-ansible-doc--current-module t))
 
 ;;; Eldoc Integration
 
@@ -361,9 +367,9 @@ The current buffer must use `yaml-ts-mode'."
 ;;;###autoload
 (defun lv-ansible-doc-eldoc-setup ()
   "Enable Ansible module documentation through Eldoc in the current buffer."
-  (lv-ansible-doc--list-modules)
-  (add-hook 'eldoc-documentation-functions #'lv-ansible-doc-eldoc nil t)
-  (eldoc-mode 1))
+  (when (executable-find lv-ansible-doc-command)
+    (add-hook 'eldoc-documentation-functions #'lv-ansible-doc-eldoc nil t)
+    (eldoc-mode 1)))
 
 ;;; Interactive Commands
 
@@ -408,12 +414,18 @@ When NO-RECORD is non-nil, do not push the previous module onto history."
      :command cmd
      :sentinel
      (lambda (proc _event)
-       (when (eq (process-status proc) 'exit)
+       (when (memq (process-status proc) '(exit signal))
          (when-let* ((pbuf (process-buffer proc)))
            (when (buffer-live-p pbuf)
              (with-current-buffer pbuf
                (lv-ansible-doc--colorize)
                (lv-ansible-doc--linkify)
+               (unless (and (eq (process-status proc) 'exit)
+                            (zerop (process-exit-status proc)))
+                 (let ((inhibit-read-only t))
+                   (goto-char (point-max))
+                   (insert (format "\nDocumentation command exited with status %s.\n"
+                                   (process-exit-status proc)))))
                (goto-char (point-min))))))))))
 
 ;;;###autoload
@@ -429,4 +441,3 @@ If no module is found, prompt for one interactively."
       (call-interactively #'lv-ansible-doc))))
 
 (provide 'lv-ansible-doc)
-;;; lv-ansible-doc.el ends here

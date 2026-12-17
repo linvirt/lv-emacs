@@ -69,7 +69,12 @@
          ("<backtab>" . tempel-previous))
   :hook ((conf-mode prog-mode text-mode lv-k8s-mode lv-ansible-mode) . my/tempel-setup-capf)
   :custom
-  (tempel-path (expand-file-name "templates/*.eld" user-emacs-directory))
+  (tempel-path
+    (list
+      (expand-file-name "templates/k8s/*.eld"
+                        user-emacs-directory)
+      (expand-file-name "templates/lilypond/*.eld"
+                        user-emacs-directory)))
   :config
   ;; Register custom `(klabels ...)' and `(klabels-ref ...)' template elements.
   (add-to-list 'tempel-user-elements #'my/tempel-klabels))

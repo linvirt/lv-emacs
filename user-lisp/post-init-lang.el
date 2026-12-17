@@ -241,6 +241,17 @@
 
 (add-hook 'yaml-ts-mode-hook #'lv-emacs-setup-yaml-context)
 
+;;; Lilypond
+
+(use-package lv-lilypond-ts
+  :ensure nil
+  :load-path "lisp"
+  :commands (lv-lilypond-ts-mode
+             lv-lilypond-ts-install-grammar)
+  :mode (("\\.ly\\'" . lv-lilypond-ts-mode)
+         ("\\.ily\\'" . lv-lilypond-ts-mode))
+  :hook (lv-lilypond-ts-mode . my/tempel-setup-capf))
+
 ;;; Code Formatting
 
 (use-package apheleia

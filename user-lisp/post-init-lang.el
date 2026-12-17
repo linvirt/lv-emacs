@@ -252,6 +252,21 @@
          ("\\.ily\\'" . lv-lilypond-ts-mode))
   :hook (lv-lilypond-ts-mode . my/tempel-setup-capf))
 
+;; LilyPond documentation backend
+(use-package lv-lilypond-doc
+  :ensure nil
+  :load-path "lisp"
+  :commands (lv-lilypond-doc-open
+             lv-lilypond-doc-commands
+             lv-lilypond-doc-lookup))
+
+;; LilyPond completion
+(use-package lv-lilypond-completion
+  :load-path "lisp"
+  :ensure nil
+  :after lv-lilypond-ts
+  :hook (lv-lilypond-ts-mode . lv-lilypond-completion-setup))
+
 ;;; Code Formatting
 
 (use-package apheleia

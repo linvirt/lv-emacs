@@ -278,7 +278,7 @@
 
 (defvar lv-ansible-language-server-script
   (expand-file-name
-   "~/.local/lib/ansible-language-server/server.js")
+   "/usr/bin/ansible-language-server")
   "Path to the Ansible language server entry script.")
 
 (defun lv-ansible--eglot-contact (_interactive)

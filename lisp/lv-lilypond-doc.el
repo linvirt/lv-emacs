@@ -1,7 +1,8 @@
 ;;; lv-lilypond-doc.el --- Local LilyPond Info documentation -*- lexical-binding: t; -*-
 
 ;;; Commentary:
-;; Read LilyPond commands and documentation locations from GNU Info.
+;; Read LilyPond commands, documentation locations, and Eldoc descriptions
+;; directly from local GNU Info manuals.
 ;; No static command list or network connection is required.
 
 ;;; Code:
@@ -9,10 +10,14 @@
 (require 'info)
 (require 'cl-lib)
 (require 'subr-x)
+(require 'eldoc)
+(require 'treesit)
 
-;; These variables are dynamically bound by Info's completion machinery.
+;; Dynamically bound by Info's completion machinery.
 (defvar Info-complete-menu-buffer)
 (defvar Info-complete-nodes)
+
+;;; Customization
 
 (defgroup lv-lilypond-doc nil
   "Local LilyPond documentation integration."
@@ -24,11 +29,18 @@
   :type 'string
   :group 'lv-lilypond-doc)
 
+;;; Internal variables
+
 (defvar lv-lilypond-doc--commands-cache nil
   "Cached unique command names from the Info index.")
 
 (defvar lv-lilypond-doc--cache-file nil
   "Resolved Info file corresponding to `lv-lilypond-doc--commands-cache'.")
+
+(defvar lv-lilypond-doc--eldoc-cache (make-hash-table :test #'equal)
+  "Hash table caching formatted Eldoc descriptions per command.")
+
+;;; Internal helpers — Info index
 
 (defun lv-lilypond-doc--with-index (function)
   "Call FUNCTION in a temporary Info buffer at the first index node.
@@ -49,16 +61,106 @@ FUNCTION is called with no arguments; it may inspect the Info buffer."
     (when (string-match-p "\\`\\\\[[:alpha:]][[:alnum:]_-]*\\'" name)
       name)))
 
+;;; Internal helpers — Eldoc & Tree-sitter
+
+(defun lv-lilypond-doc--command-at-point ()
+  "Return the LilyPond command at point using Tree-sitter, or nil."
+  (when (and (derived-mode-p 'lv-lilypond-ts-mode)
+             (treesit-parser-list nil 'lilypond))
+    (let ((node (treesit-node-at (point) 'lilypond)))
+      (when (and node
+                 (string= (treesit-node-type node) "escaped_word"))
+        (treesit-node-text node t)))))
+
+(defun lv-lilypond-doc--extract-description (command node)
+  "Extract raw documentation text for COMMAND from Info NODE."
+  (with-temp-buffer
+    (Info-mode)
+    (Info-find-node lv-lilypond-doc-info-file node)
+    (goto-char (point-min))
+    (let ((pattern (concat "^‘" (regexp-quote command) "’")))
+      (when (re-search-forward pattern nil t)
+        (beginning-of-line)
+        (let ((start (point)))
+          (forward-line 1)
+          ;; Stop at the next function definition or end of node.
+          (if (re-search-forward "^‘\\\\" nil t)
+              (beginning-of-line)
+            (goto-char (point-max)))
+          (string-trim
+           (buffer-substring-no-properties start (point))))))))
+
+(defun lv-lilypond-doc--find-description (command)
+  "Find detailed documentation for LilyPond COMMAND."
+  (cl-loop
+   for location in (lv-lilypond-doc-lookup command)
+   for node = (plist-get location :node)
+   for description =
+   (lv-lilypond-doc--format-description
+    (lv-lilypond-doc--extract-description command node))
+   when (and description
+             (not (string-empty-p description)))
+   return description))
+
+(defun lv-lilypond-doc--format-description (description)
+  "Format DESCRIPTION for display in Eldoc.
+Removes image placeholders and indented LilyPond example blocks."
+  (when description
+    (let ((lines (split-string description "\n"))
+          (result nil)
+          (in-example nil))
+      (dolist (line lines)
+        (cond
+         ;; Skip image placeholders.
+         ((string-match-p "^\\[\\[image of music\\]\\]" line))
+         ;; Detect start of indented LilyPond examples.
+         ((string-match-p "^[ ]\\{8,\\}\\\\markup" line)
+          (setq in-example t))
+         ;; Skip lines belonging to an example block until closing brace.
+         (in-example
+          (when (string-match-p "^[ ]*}" line)
+            (setq in-example nil)))
+         ;; Keep ordinary documentation lines.
+         (t
+          (push line result))))
+      (string-trim
+       (mapconcat #'identity (nreverse result) "\n")))))
+
+(defun lv-lilypond-doc--eldoc-description (command)
+  "Return cached or freshly extracted documentation for COMMAND."
+  (let ((cached
+         (gethash command
+                  lv-lilypond-doc--eldoc-cache
+                  'not-found)))
+    (if (not (eq cached 'not-found))
+        cached
+      (let ((description
+             (or
+              (lv-lilypond-doc--find-description command)
+              (when-let* ((location
+                           (car (lv-lilypond-doc-lookup command))))
+                (format "%s: %s"
+                        command
+                        (plist-get location :node))))))
+
+        (puthash command description
+                 lv-lilypond-doc--eldoc-cache)
+        description))))
+
+;;; Public API & Commands
+
 (defun lv-lilypond-doc-clear-cache ()
-  "Clear the cached LilyPond command list."
+  "Clear cached LilyPond command lists and Eldoc descriptions."
   (interactive)
   (setq lv-lilypond-doc--commands-cache nil
-        lv-lilypond-doc--cache-file nil))
+        lv-lilypond-doc--cache-file nil)
+  (clrhash lv-lilypond-doc--eldoc-cache))
 
 (defun lv-lilypond-doc-commands (&optional refresh)
   "Return unique LilyPond commands found in the local Info index.
 With REFRESH non-nil, rebuild the cache."
-  (when refresh (lv-lilypond-doc-clear-cache))
+  (when refresh
+    (lv-lilypond-doc-clear-cache))
   (or lv-lilypond-doc--commands-cache
       (lv-lilypond-doc--with-index
        (lambda ()
@@ -67,7 +169,7 @@ With REFRESH non-nil, rebuild the cache."
                 (Info-complete-nodes (Info-index-nodes))
                 (entries (all-completions "\\" #'Info-complete-menu-item))
                 (names (delq nil (mapcar #'lv-lilypond-doc--base-command
-                                          entries))))
+                                         entries))))
            (setq lv-lilypond-doc--cache-file file
                  lv-lilypond-doc--commands-cache
                  (sort (delete-dups names) #'string-lessp)))))))
@@ -77,7 +179,6 @@ With REFRESH non-nil, rebuild the cache."
 Each location is a plist containing :file, :node, :line and :entry."
   (unless (stringp command)
     (signal 'wrong-type-argument (list 'stringp command)))
-
   (lv-lilypond-doc--with-index
    (lambda ()
      (let ((nodes (Info-index-nodes))
@@ -90,13 +191,10 @@ Each location is a plist containing :file, :node, :line and :entry."
              "\\([^\n]+\\)\\."
              "\\(?:[ \t\n]+(line +\\([0-9]+\\))\\)?"))
            found)
-
        (dolist (index-node nodes)
          (Info-goto-node index-node)
-
          (save-excursion
            (goto-char (point-min))
-
            (while (re-search-forward pattern nil t)
              (push
               (list
@@ -106,7 +204,6 @@ Each location is a plist containing :file, :node, :line and :entry."
                        (string-to-number (match-string 3)))
                :entry (match-string-no-properties 1))
               found))))
-
        (nreverse found)))))
 
 ;;;###autoload
@@ -127,81 +224,10 @@ Interactively, offer commands from the local Info index."
         (goto-char (point-min))
         (forward-line (1- line))))))
 
-(require 'eldoc)
-(require 'treesit)
-
-(defvar lv-lilypond-doc--eldoc-cache
-  (make-hash-table :test #'equal)
-  "Cache for LilyPond Eldoc descriptions.")
-
-(defun lv-lilypond-doc--command-at-point ()
-  "Return the LilyPond command at point, or nil."
-  (when (and (derived-mode-p 'lv-lilypond-ts-mode)
-             (treesit-parser-list nil 'lilypond))
-    (let ((node (treesit-node-at (point) 'lilypond)))
-      (when (and node
-                 (string= (treesit-node-type node)
-                          "escaped_word"))
-        (treesit-node-text node t)))))
-
-(defun lv-lilypond-doc--extract-description (command)
-  "Extract full documentation for COMMAND from the local Info manual."
-  (with-temp-buffer
-    (Info-mode)
-    (Info-find-node
-     lv-lilypond-doc-info-file
-     "Available music functions")
-
-    (goto-char (point-min))
-
-    (let ((pattern
-           (concat "^‘"
-                   (regexp-quote command)
-                   "’")))
-
-      (when (re-search-forward pattern nil t)
-        (beginning-of-line)
-
-        (let ((start (point)))
-          (forward-line 1)
-
-          ;; Find the beginning of the next function.
-          (if (re-search-forward "^‘\\\\" nil t)
-              (beginning-of-line)
-            (goto-char (point-max)))
-
-          (string-trim
-           (buffer-substring-no-properties
-            start (point))))))))
-
-(defun lv-lilypond-doc--eldoc-description (command)
-  "Return documentation for LilyPond COMMAND."
-  (let ((cached
-         (gethash command
-                  lv-lilypond-doc--eldoc-cache
-                  'not-found)))
-
-    (if (not (eq cached 'not-found))
-        cached
-
-      (let* ((description
-              (or (lv-lilypond-doc--extract-description command)
-                  (when-let* ((location
-                               (car (lv-lilypond-doc-lookup command))))
-                    (format "%s: %s"
-                            command
-                            (plist-get location :node))))))
-
-        (puthash command description
-                 lv-lilypond-doc--eldoc-cache)
-
-        description))))
-
 (defun lv-lilypond-doc-eldoc (callback &rest _ignored)
-  "Provide LilyPond documentation through CALLBACK."
+  "Provide LilyPond documentation for command at point through CALLBACK."
   (when-let* ((command (lv-lilypond-doc--command-at-point))
-              (description
-               (lv-lilypond-doc--eldoc-description command)))
+              (description (lv-lilypond-doc--eldoc-description command)))
     (funcall callback description)
     t))
 

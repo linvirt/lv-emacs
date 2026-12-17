@@ -258,7 +258,8 @@
   :load-path "lisp"
   :commands (lv-lilypond-doc-open
              lv-lilypond-doc-commands
-             lv-lilypond-doc-lookup))
+             lv-lilypond-doc-lookup)
+  :hook (lv-lilypond-ts-mode . lv-lilypond-doc-eldoc-setup))
 
 ;; LilyPond completion
 (use-package lv-lilypond-completion

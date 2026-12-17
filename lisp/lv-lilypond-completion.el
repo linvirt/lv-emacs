@@ -40,20 +40,27 @@
 
 ;;;###autoload
 (defun lv-lilypond-completion-at-point ()
-  "Complete a backslash-prefixed LilyPond command at point.
-Return nil outside a command, in comments, or in strings."
-  (when (and (derived-mode-p 'lv-lilypond-ts-mode)
-             (not (lv-lilypond-completion--inside-comment-or-string-p
-                   (max (point-min) (1- (point))))))
+  "Complete a backslash-prefixed LilyPond command at point."
+  (let ((end (point)))
     (save-excursion
-      (let ((end (point)))
+      (when (and
+             (derived-mode-p 'lv-lilypond-ts-mode)
+             (not
+              (lv-lilypond-completion--inside-comment-or-string-p
+               (max (point-min) (1- end)))))
+
+        (goto-char end)
         (skip-chars-backward "A-Za-z0-9_-")
+
         (when (and (> (point) (point-min))
                    (eq (char-before) ?\\))
           (let ((start (1- (point))))
-            (list start end #'lv-lilypond-completion--table
-                  :annotation-function #'lv-lilypond-completion--annotation
-                  :exclusive 'no)))))))
+            (list
+             start end
+             #'lv-lilypond-completion--table
+             :annotation-function
+             #'lv-lilypond-completion--annotation
+             :exclusive 'no)))))))
 
 ;;;###autoload
 (defun lv-lilypond-completion-setup ()

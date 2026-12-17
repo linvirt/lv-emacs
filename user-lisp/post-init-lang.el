@@ -261,6 +261,13 @@
              lv-lilypond-doc-lookup)
   :hook (lv-lilypond-ts-mode . lv-lilypond-doc-eldoc-setup))
 
+(use-package lv-lilypond-internals
+  :ensure nil
+  :load-path "lisp"
+  :commands (lv-lilypond-internals-grobs
+             lv-lilypond-internals-grob-info
+             lv-lilypond-internals-clear-cache))
+
 ;; LilyPond completion
 (use-package lv-lilypond-completion
   :load-path "lisp"

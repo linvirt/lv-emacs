@@ -9,6 +9,8 @@
 (require 'completion)
 (require 'treesit)
 (require 'lv-lilypond-doc)
+(require 'lv-lilypond-context)
+(require 'lv-lilypond-internals)
 
 (defgroup lv-lilypond-completion nil
   "LilyPond completion from local documentation."
@@ -38,9 +40,63 @@
     (complete-with-action action (lv-lilypond-doc-commands)
                           string predicate)))
 
+(defun lv-lilypond-completion--grob-table
+    (string predicate action)
+  "Complete STRING with grob names using PREDICATE and ACTION."
+  (if (eq action 'metadata)
+      '(metadata (category . lilypond-grob))
+    (complete-with-action
+     action
+     (lv-lilypond-internals-grobs)
+     string predicate)))
+
+
+(defun lv-lilypond-completion--property-table (grob)
+  "Return a completion table for properties of GROB."
+  (let ((properties
+         (mapcar
+          (lambda (entry)
+            (plist-get entry :name))
+          (lv-lilypond-internals-grob-properties grob))))
+
+    (lambda (string predicate action)
+      (if (eq action 'metadata)
+          '(metadata (category . lilypond-property))
+        (complete-with-action
+         action properties string predicate)))))
+
+(defun lv-lilypond-completion--context-capf ()
+  "Return completion data for grobs and grob properties."
+  (let ((context (lv-lilypond-context-at-point)))
+
+    (when context
+      (let ((start (plist-get context :start))
+            (end (plist-get context :end))
+            (kind (plist-get context :kind))
+            (grob (plist-get context :grob)))
+
+        (pcase kind
+
+          ('grob
+           (list
+            start end
+            #'lv-lilypond-completion--grob-table
+            :annotation-function
+            #'lv-lilypond-completion--annotation
+            :exclusive 'no))
+
+          ('grob-property
+           (when grob
+             (list
+              start end
+              (lv-lilypond-completion--property-table grob)
+              :annotation-function
+              #'lv-lilypond-completion--annotation
+              :exclusive 'no))))))))
+
 ;;;###autoload
 (defun lv-lilypond-completion-at-point ()
-  "Complete a backslash-prefixed LilyPond command at point."
+  "Complete LilyPond commands, grobs and grob properties at point."
   (let ((end (point)))
     (save-excursion
       (when (and
@@ -50,17 +106,25 @@
                (max (point-min) (1- end)))))
 
         (goto-char end)
-        (skip-chars-backward "A-Za-z0-9_-")
 
-        (when (and (> (point) (point-min))
-                   (eq (char-before) ?\\))
-          (let ((start (1- (point))))
-            (list
-             start end
-             #'lv-lilypond-completion--table
-             :annotation-function
-             #'lv-lilypond-completion--annotation
-             :exclusive 'no)))))))
+        (or
+         ;; First try grob/property context completion.
+         (lv-lilypond-completion--context-capf)
+
+         ;; Otherwise retain existing command completion.
+         (progn
+           (goto-char end)
+           (skip-chars-backward "A-Za-z0-9_-")
+
+           (when (and (> (point) (point-min))
+                      (eq (char-before) ?\\))
+             (let ((start (1- (point))))
+               (list
+                start end
+                #'lv-lilypond-completion--table
+                :annotation-function
+                #'lv-lilypond-completion--annotation
+                :exclusive 'no)))))))))
 
 ;;;###autoload
 (defun lv-lilypond-completion-setup ()

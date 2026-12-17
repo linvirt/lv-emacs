@@ -49,6 +49,8 @@
   (make-hash-table :test #'equal)
   "Cache mapping grob names to their property metadata.")
 
+(defvar lv-lilypond-internals--contexts-cache nil
+  "Cached list of LilyPond context names.")
 
 ;;; Cache management
 
@@ -58,10 +60,37 @@
   (interactive)
 
   (setq lv-lilypond-internals--grobs-cache nil)
+  (setq lv-lilypond-internals--contexts-cache nil)
 
   (clrhash lv-lilypond-internals--info-cache)
   (clrhash lv-lilypond-internals--properties-cache))
 
+;;; Context Function
+
+;;;###autoload
+(defun lv-lilypond-internals-contexts (&optional refresh)
+  "Return LilyPond context names from the local Info manual.
+With REFRESH non-nil, rebuild the context cache."
+  (when refresh
+    (setq lv-lilypond-internals--contexts-cache nil))
+
+  (or lv-lilypond-internals--contexts-cache
+      (with-temp-buffer
+        (Info-mode)
+        (Info-find-node
+         lv-lilypond-internals-info-file
+         "Contexts")
+
+        (let* ((Info-complete-menu-buffer (current-buffer))
+               (Info-complete-nodes nil)
+               (contexts
+                (all-completions
+                 ""
+                 #'Info-complete-menu-item)))
+
+          (setq lv-lilypond-internals--contexts-cache
+                (sort (delete-dups contexts)
+                      #'string-lessp))))))
 
 ;;; Grob discovery
 

@@ -12,6 +12,8 @@
 (require 'subr-x)
 (require 'eldoc)
 (require 'treesit)
+(require 'lv-lilypond-context)
+(require 'lv-lilypond-internals)
 
 ;; Dynamically bound by Info's completion machinery.
 (defvar Info-complete-menu-buffer)
@@ -224,12 +226,41 @@ Interactively, offer commands from the local Info index."
         (goto-char (point-min))
         (forward-line (1- line))))))
 
+(defun lv-lilypond-doc--grob-property-description (context)
+  "Return Eldoc documentation for grob property CONTEXT."
+  (when (or (eq (plist-get context :kind) 'grob-property)
+            (plist-get context :property))
+    (let* ((grob (plist-get context :grob))
+           (property (or (plist-get context :property)
+                         (plist-get context :prefix)))
+           (metadata
+            (lv-lilypond-internals-grob-property
+             grob property)))
+
+      (when metadata
+        (format
+         "%s.%s\nType: %s\nDefault: %s\n\n%s"
+         grob
+         property
+         (or (plist-get metadata :type) "unknown")
+         (or (plist-get metadata :default) "unknown")
+         (or (plist-get metadata :description) ""))))))
+
 (defun lv-lilypond-doc-eldoc (callback &rest _ignored)
-  "Provide LilyPond documentation for command at point through CALLBACK."
-  (when-let* ((command (lv-lilypond-doc--command-at-point))
-              (description (lv-lilypond-doc--eldoc-description command)))
-    (funcall callback description)
-    t))
+  "Provide LilyPond documentation at point through CALLBACK."
+  (let ((description
+         (or
+          ;; First try grob-property documentation.
+	  (when-let* ((context (lv-lilypond-context-property-at-point)))
+            (lv-lilypond-doc--grob-property-description context))
+
+          ;; Fall back to existing command documentation.
+          (when-let* ((command (lv-lilypond-doc--command-at-point)))
+            (lv-lilypond-doc--eldoc-description command)))))
+
+    (when description
+      (funcall callback description)
+      t)))
 
 ;;;###autoload
 (defun lv-lilypond-doc-eldoc-setup ()

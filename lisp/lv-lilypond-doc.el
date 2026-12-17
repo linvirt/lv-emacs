@@ -127,6 +127,91 @@ Interactively, offer commands from the local Info index."
         (goto-char (point-min))
         (forward-line (1- line))))))
 
+(require 'eldoc)
+(require 'treesit)
+
+(defvar lv-lilypond-doc--eldoc-cache
+  (make-hash-table :test #'equal)
+  "Cache for LilyPond Eldoc descriptions.")
+
+(defun lv-lilypond-doc--command-at-point ()
+  "Return the LilyPond command at point, or nil."
+  (when (and (derived-mode-p 'lv-lilypond-ts-mode)
+             (treesit-parser-list nil 'lilypond))
+    (let ((node (treesit-node-at (point) 'lilypond)))
+      (when (and node
+                 (string= (treesit-node-type node)
+                          "escaped_word"))
+        (treesit-node-text node t)))))
+
+(defun lv-lilypond-doc--extract-description (command)
+  "Extract full documentation for COMMAND from the local Info manual."
+  (with-temp-buffer
+    (Info-mode)
+    (Info-find-node
+     lv-lilypond-doc-info-file
+     "Available music functions")
+
+    (goto-char (point-min))
+
+    (let ((pattern
+           (concat "^‘"
+                   (regexp-quote command)
+                   "’")))
+
+      (when (re-search-forward pattern nil t)
+        (beginning-of-line)
+
+        (let ((start (point)))
+          (forward-line 1)
+
+          ;; Find the beginning of the next function.
+          (if (re-search-forward "^‘\\\\" nil t)
+              (beginning-of-line)
+            (goto-char (point-max)))
+
+          (string-trim
+           (buffer-substring-no-properties
+            start (point))))))))
+
+(defun lv-lilypond-doc--eldoc-description (command)
+  "Return documentation for LilyPond COMMAND."
+  (let ((cached
+         (gethash command
+                  lv-lilypond-doc--eldoc-cache
+                  'not-found)))
+
+    (if (not (eq cached 'not-found))
+        cached
+
+      (let* ((description
+              (or (lv-lilypond-doc--extract-description command)
+                  (when-let* ((location
+                               (car (lv-lilypond-doc-lookup command))))
+                    (format "%s: %s"
+                            command
+                            (plist-get location :node))))))
+
+        (puthash command description
+                 lv-lilypond-doc--eldoc-cache)
+
+        description))))
+
+(defun lv-lilypond-doc-eldoc (callback &rest _ignored)
+  "Provide LilyPond documentation through CALLBACK."
+  (when-let* ((command (lv-lilypond-doc--command-at-point))
+              (description
+               (lv-lilypond-doc--eldoc-description command)))
+    (funcall callback description)
+    t))
+
+;;;###autoload
+(defun lv-lilypond-doc-eldoc-setup ()
+  "Enable LilyPond Eldoc in the current buffer."
+  (add-hook 'eldoc-documentation-functions
+            #'lv-lilypond-doc-eldoc 0 t)
+  (eldoc-mode 1))
+
 (provide 'lv-lilypond-doc)
 
 ;;; lv-lilypond-doc.el ends here

@@ -97,6 +97,22 @@ OVERRIDE, START and END are supplied by Tree-sitter."
      'font-lock-builtin-face
      override)))
 
+(defcustom lv-lilypond-ts-indent-offset 2
+  "Number of spaces used for LilyPond indentation."
+  :type 'integer
+  :safe #'integerp
+  :group 'lv-lilypond)
+
+(defvar lv-lilypond-ts--indent-rules
+  `((lilypond
+     ((node-is "}") parent-bol 0)
+     ((parent-is "expression_block")
+      parent-bol lv-lilypond-ts-indent-offset)
+     ((parent-is "lilypond_program")
+      column-0 0)
+     (no-node parent-bol 0)))
+  "Tree-sitter indentation rules for LilyPond.")
+
 ;;;###autoload
 (defun lv-lilypond-ts-install-grammar ()
   "Install the LilyPond Tree-sitter grammar."
@@ -128,6 +144,11 @@ OVERRIDE, START and END are supplied by Tree-sitter."
 
   (setq-local treesit-font-lock-feature-list
             '((comment command string number variable note))) 
+
+  ;; Tree-sitter identation
+    ;; Tree-sitter indentation.
+  (setq-local treesit-simple-indent-rules
+              lv-lilypond-ts--indent-rules)
 
   ;; Initialize Tree-sitter integration.
   (treesit-major-mode-setup))

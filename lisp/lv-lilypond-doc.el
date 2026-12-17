@@ -227,24 +227,54 @@ Interactively, offer commands from the local Info index."
         (forward-line (1- line))))))
 
 (defun lv-lilypond-doc--grob-property-description (context)
-  "Return Eldoc documentation for grob property CONTEXT."
+  "Return Eldoc documentation for grob property CONTEXT.
+
+Support both ordinary grob properties and nested subproperties.
+Property metadata is obtained from the local LilyPond Internals
+Reference."
+
   (when (or (eq (plist-get context :kind) 'grob-property)
             (plist-get context :property))
+
     (let* ((grob (plist-get context :grob))
            (property (or (plist-get context :property)
                          (plist-get context :prefix)))
-           (metadata
-            (lv-lilypond-internals-grob-property
-             grob property)))
+           (components (split-string property "\\." t)))
 
-      (when metadata
-        (format
-         "%s.%s\nType: %s\nDefault: %s\n\n%s"
-         grob
-         property
-         (or (plist-get metadata :type) "unknown")
-         (or (plist-get metadata :default) "unknown")
-         (or (plist-get metadata :description) ""))))))
+      (if (= (length components) 1)
+
+          ;; Ordinary grob property.
+          (when-let* ((metadata
+                       (lv-lilypond-internals-grob-property
+                        grob property)))
+            (format
+             "%s.%s\nType: %s\nDefault: %s\n\n%s"
+             grob
+             property
+             (or (plist-get metadata :type) "unknown")
+             (or (plist-get metadata :default) "unknown")
+             (or (plist-get metadata :description) "")))
+
+        ;; Nested grob subproperty.
+        (let* ((parent (car components))
+               (subproperty (cadr components))
+               (entries
+                (lv-lilypond-internals-grob-subproperties
+                 grob parent))
+               (metadata
+                (cl-find-if
+                 (lambda (entry)
+                   (equal (plist-get entry :name)
+                          subproperty))
+                 entries)))
+
+          (when metadata
+            (format
+             "%s.%s.%s\n\n%s"
+             grob
+             parent
+             subproperty
+             (or (plist-get metadata :description) ""))))))))
 
 (defun lv-lilypond-doc-eldoc (callback &rest _ignored)
   "Provide LilyPond documentation at point through CALLBACK."

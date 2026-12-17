@@ -65,10 +65,33 @@
         (complete-with-action
          action properties string predicate)))))
 
+(defun lv-lilypond-completion--subproperty-table (grob property)
+  "Return a completion table for subproperties of PROPERTY in GROB."
+  (let ((subproperties
+         (mapcar
+          (lambda (entry)
+            (plist-get entry :name))
+          (lv-lilypond-internals-grob-subproperties
+           grob property))))
+
+    (lambda (string predicate action)
+      (if (eq action 'metadata)
+          '(metadata (category . lilypond-subproperty))
+        (complete-with-action
+         action subproperties string predicate)))))
+
+(defun lv-lilypond-completion--parent-property (start)
+  "Return the property component immediately preceding START."
+  (save-excursion
+    (goto-char start)
+    (when (looking-back
+           "\\.\\([A-Za-z][A-Za-z0-9_-]*\\)\\."
+           (line-beginning-position))
+      (match-string-no-properties 1))))
+
 (defun lv-lilypond-completion--context-capf ()
   "Return completion data for grobs and grob properties."
   (let ((context (lv-lilypond-context-at-point)))
-
     (when context
       (let ((start (plist-get context :start))
             (end (plist-get context :end))
@@ -76,7 +99,6 @@
             (grob (plist-get context :grob)))
 
         (pcase kind
-
           ('grob
            (list
             start end
@@ -87,12 +109,25 @@
 
           ('grob-property
            (when grob
-             (list
-              start end
-              (lv-lilypond-completion--property-table grob)
-              :annotation-function
-              #'lv-lilypond-completion--annotation
-              :exclusive 'no))))))))
+             (let* ((parent
+                     (lv-lilypond-completion--parent-property start))
+                    (subproperties
+                     (when (and parent
+                                (equal parent "details"))
+                       (lv-lilypond-internals-grob-subproperties
+                        grob parent)))
+                    (table
+                     (if subproperties
+                         (lv-lilypond-completion--subproperty-table
+                          grob parent)
+                       (lv-lilypond-completion--property-table
+                        grob))))
+
+               (list
+                start end table
+                :annotation-function
+                #'lv-lilypond-completion--annotation
+                :exclusive 'no)))))))))
 
 ;;;###autoload
 (defun lv-lilypond-completion-at-point ()

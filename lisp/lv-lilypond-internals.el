@@ -52,6 +52,18 @@
 (defvar lv-lilypond-internals--contexts-cache nil
   "Cached list of LilyPond context names.")
 
+(defvar lv-lilypond-internals--interface-cache
+  (make-hash-table :test #'equal)
+  "Cache mapping interface names to their details parameters.")
+
+(defvar lv-lilypond-internals--grob-interfaces-cache
+  (make-hash-table :test #'equal)
+  "Cache mapping grob names to their supported interfaces.")
+
+(defvar lv-lilypond-internals--subproperties-cache
+  (make-hash-table :test #'equal)
+  "Cache mapping (GROB . PROPERTY) to subproperty metadata.")
+
 ;;; Cache management
 
 ;;;###autoload
@@ -61,8 +73,11 @@
 
   (setq lv-lilypond-internals--grobs-cache nil)
   (setq lv-lilypond-internals--contexts-cache nil)
-
+  
+  (clrhash lv-lilypond-internals--subproperties-cache)
+  (clrhash lv-lilypond-internals--grob-interfaces-cache)
   (clrhash lv-lilypond-internals--info-cache)
+  (clrhash lv-lilypond-internals--interface-cache)
   (clrhash lv-lilypond-internals--properties-cache))
 
 ;;; Context Function
@@ -263,6 +278,39 @@ Return a plist containing the property metadata."
 
     (nreverse properties)))
 
+(defun lv-lilypond-internals--parse-grob-interfaces (text)
+  "Extract supported interface names from grob documentation TEXT."
+  (with-temp-buffer
+    (insert text)
+    (goto-char (point-min))
+
+    (when (search-forward
+           "This object supports the following interface(s):"
+           nil t)
+
+      (let* ((start (point))
+             (end
+              (save-excursion
+                (if (search-forward
+                     "This object is of class"
+                     nil t)
+                    (match-beginning 0)
+                  (point-max))))
+             (section
+              (buffer-substring-no-properties start end))
+             (interfaces nil))
+
+        (with-temp-buffer
+          (insert section)
+          (goto-char (point-min))
+
+          (while (re-search-forward
+                  "\\*note[ \t\n]+\\([^:\n]+\\)::"
+                  nil t)
+            (push (match-string-no-properties 1)
+                  interfaces)))
+
+        (nreverse (delete-dups interfaces))))))
 
 ;;; Public property API
 
@@ -305,6 +353,32 @@ With REFRESH non-nil, rebuild the property cache for GROB."
 
         properties))))
 
+;;;###autoload
+(defun lv-lilypond-internals-grob-interfaces
+    (grob &optional refresh)
+  "Return supported interfaces for LilyPond GROB.
+With REFRESH non-nil, rebuild the cache for GROB."
+  (when refresh
+    (remhash grob
+             lv-lilypond-internals--grob-interfaces-cache))
+
+  (let ((cached
+         (gethash grob
+                  lv-lilypond-internals--grob-interfaces-cache
+                  'not-found)))
+
+    (if (not (eq cached 'not-found))
+        cached
+
+      (let ((interfaces
+             (lv-lilypond-internals--parse-grob-interfaces
+              (lv-lilypond-internals-grob-info grob))))
+
+        (puthash grob interfaces
+                 lv-lilypond-internals--grob-interfaces-cache)
+
+        interfaces))))
+
 ;;; Property lookup
 
 (defun lv-lilypond-internals-grob-property (grob property)
@@ -318,6 +392,144 @@ With REFRESH non-nil, rebuild the property cache for GROB."
 
    (lv-lilypond-internals-grob-properties grob)))
 
+(defun lv-lilypond-internals--parse-interface-details (text)
+  "Extract details parameters and descriptions from Info TEXT."
+  (let ((parameters nil))
+
+    (with-temp-buffer
+      (insert text)
+      (goto-char (point-min))
+
+      (when (re-search-forward
+             "The following properties may be set in the ‘details’ list\\."
+             nil t)
+
+        (let ((section-end
+               (save-excursion
+                 (if (re-search-forward
+                      "^User-settable properties:"
+                      nil t)
+                     (match-beginning 0)
+                   (point-max)))))
+
+          (while
+              (re-search-forward
+               "^‘\\([^’]+\\)’[ \t]*$"
+               section-end t)
+
+            (let* ((name
+                    (match-string-no-properties 1))
+
+                   (description-start
+                    (point))
+
+                   (description-end
+                    (save-excursion
+                      (if (re-search-forward
+                           "^‘[^’]+’[ \t]*$"
+                           section-end t)
+                          (match-beginning 0)
+                        section-end)))
+
+                   (description
+                    (buffer-substring-no-properties
+                     description-start
+                     description-end)))
+
+              (push
+               (list
+                :name name
+                :description
+                (lv-lilypond-internals--normalize-text
+                 description))
+               parameters)
+
+              (goto-char description-end))))))
+
+    (nreverse parameters)))
+
+;;;###autoload
+(defun lv-lilypond-internals-interface-details
+    (interface &optional refresh)
+  "Return details parameters documented for INTERFACE.
+With REFRESH non-nil, rebuild the cache for INTERFACE."
+  (when refresh
+    (remhash interface
+             lv-lilypond-internals--interface-cache))
+
+  (let ((cached
+         (gethash interface
+                  lv-lilypond-internals--interface-cache
+                  'not-found)))
+
+    (if (not (eq cached 'not-found))
+        cached
+
+      (let ((details
+             (with-temp-buffer
+               (Info-mode)
+               (Info-find-node
+                lv-lilypond-internals-info-file
+                interface)
+
+               (lv-lilypond-internals--parse-interface-details
+                (buffer-substring-no-properties
+                 (point-min)
+                 (point-max))))))
+
+        (puthash interface details
+                 lv-lilypond-internals--interface-cache)
+
+        details))))
+
+;;;###autoload
+(defun lv-lilypond-internals-grob-subproperties
+    (grob property &optional refresh)
+  "Return subproperties of PROPERTY belonging to LilyPond GROB.
+With REFRESH non-nil, rebuild the cache for this combination.
+
+Subproperties are discovered through the interfaces supported
+by GROB.  Each result is a plist containing :name and
+:description."
+
+  (let* ((key (cons grob property))
+         (cached
+          (gethash key
+                   lv-lilypond-internals--subproperties-cache
+                   'not-found)))
+
+    (when refresh
+      (remhash key lv-lilypond-internals--subproperties-cache)
+      (setq cached 'not-found))
+
+    (if (not (eq cached 'not-found))
+        cached
+
+      (let ((result nil)
+            (seen (make-hash-table :test #'equal)))
+
+        (dolist (interface
+                 (lv-lilypond-internals-grob-interfaces grob))
+
+          ;; The current interface parser extracts details parameters.
+          (when (equal property "details")
+
+            (dolist (entry
+                     (lv-lilypond-internals-interface-details
+                      interface))
+
+              (let ((name (plist-get entry :name)))
+
+                (unless (gethash name seen)
+                  (puthash name t seen)
+                  (push entry result))))))
+
+        (setq result (nreverse result))
+
+        (puthash key result
+                 lv-lilypond-internals--subproperties-cache)
+
+        result))))
 
 (provide 'lv-lilypond-internals)
 

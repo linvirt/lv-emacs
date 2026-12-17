@@ -22,41 +22,39 @@
 (require 'treesit)
 (require 'lv-lilypond-internals)
 
-
 (defgroup lv-lilypond-context nil
   "Context detection for LilyPond completion."
   :group 'languages
   :prefix "lv-lilypond-context-")
 
-
 (defconst lv-lilypond-context--command-regexp
   "\\\\\\(override\\|revert\\)\\_>"
   "Regexp matching supported LilyPond property commands.")
 
+(defconst lv-lilypond-context--identifier-regexp
+  "\\`[A-Za-z][A-Za-z0-9_-]*\\'"
+  "Regexp matching a valid LilyPond identifier component.")
 
 (defun lv-lilypond-context--path-components (path)
   "Split LilyPond PATH into its dot-separated components."
   (split-string path "\\." nil))
 
+(defun lv-lilypond-context--valid-identifier-p (str)
+  "Return non-nil if STR is a valid LilyPond identifier component."
+  (string-match-p lv-lilypond-context--identifier-regexp str))
 
 (defun lv-lilypond-context--valid-path-p (path &optional allow-trailing-dot)
   "Return non-nil if PATH is a syntactically valid LilyPond path.
 When ALLOW-TRAILING-DOT is non-nil, the final component may be empty
 (for example while typing `Staff.TimeSignature.')."
-  (let ((components (lv-lilypond-context--path-components path)))
-    (and (not (string-empty-p path))
-         (cl-every
-          (lambda (comp)
-            (string-match-p "\\`[A-Za-z][A-Za-z0-9_-]*\\'" comp))
-          (if allow-trailing-dot
-              (butlast components)
-            components))
-         (or (not allow-trailing-dot)
-             (let ((last-comp (car (last components))))
-               (or (string-empty-p last-comp)
-                   (string-match-p "\\`[A-Za-z][A-Za-z0-9_-]*\\'"
-                                   last-comp)))))))
-
+  (when (not (string-empty-p path))
+    (let* ((components (lv-lilypond-context--path-components path))
+           (head (if allow-trailing-dot (butlast components) components))
+           (last-comp (car (last components))))
+      (and (cl-every #'lv-lilypond-context--valid-identifier-p head)
+           (or (not allow-trailing-dot)
+               (string-empty-p last-comp)
+               (lv-lilypond-context--valid-identifier-p last-comp))))))
 
 (defun lv-lilypond-context--parse-path (command path start end)
   "Parse LilyPond COMMAND and property PATH.
@@ -65,10 +63,11 @@ START and END delimit the completion prefix.
 Return a plist describing the completion context, or nil."
   (let* ((components (lv-lilypond-context--path-components path))
          (count (length components))
-         (prefix (car (last components))))
+         (prefix (car (last components)))
+         (contexts (lv-lilypond-internals-contexts)))
     (pcase count
       ;; \override Tim
-      (`1
+      (1
        (list
         :kind 'grob
         :command command
@@ -80,9 +79,9 @@ Return a plist describing the completion context, or nil."
 
       ;; \override Staff.Tim
       ;; or \override TimeSignature.den
-      (`2
-       (let ((first (nth 0 components)))
-         (if (member first (lv-lilypond-internals-contexts))
+      (2
+       (let ((first (car components)))
+         (if (member first contexts)
              (list
               :kind 'grob
               :command command
@@ -101,18 +100,28 @@ Return a plist describing the completion context, or nil."
             :end end))))
 
       ;; \override Staff.TimeSignature.den
-      (`3
-       (list
-        :kind 'grob-property
-        :command command
-        :context (nth 0 components)
-        :grob (nth 1 components)
-        :prefix prefix
-        :start start
-        :end end))
+      (3
+       (let ((first (car components)))
+         (if (member first contexts)
+             (list
+              :kind 'grob-property
+              :command command
+              :context first
+              :grob (cadr components)
+              :prefix prefix
+              :start start
+              :end end)
+           ;; Grob.property.subproperty
+           (list
+            :kind 'grob-property
+            :command command
+            :context nil
+            :grob first
+            :prefix prefix
+            :start start
+            :end end))))
 
       (_ nil))))
-
 
 (defun lv-lilypond-context-at-point ()
   "Return LilyPond grob completion context at point.
@@ -120,7 +129,7 @@ Return a plist describing the completion context, or nil."
 The result is a plist containing:
 
   :kind     Completion kind (`grob' or `grob-property').
-  :command  LilyPond command (`override' or `revert').
+  :command  LilyPond command string (\"override\" or \"revert\").
   :context  Optional LilyPond context name.
   :grob     Optional grob name.
   :prefix   Text being completed.
@@ -169,17 +178,17 @@ Return PATH-END when no assignment value is found."
                                   "assignment_lhs")))
           (setq node (treesit-node-parent node)))
 
-        (when-let* ((parent (and node (treesit-node-parent node))))
-          ;; Find an embedded_scheme sibling after assignment_lhs.
-          (dotimes (i (treesit-node-child-count parent))
+        (when-let* ((parent (and node (treesit-node-parent node)))
+                    (node-end (treesit-node-end node)))
+          ;; Find the first embedded_scheme sibling after assignment_lhs.
+          (cl-dotimes (i (treesit-node-child-count parent))
             (when-let* ((child (treesit-node-child parent i)))
               (when (and (string= (treesit-node-type child)
                                   "embedded_scheme")
-                         (>= (treesit-node-start child)
-                             (treesit-node-end node)))
-                (setq end (treesit-node-end child))))))))
+                         (>= (treesit-node-start child) node-end))
+                (setq end (treesit-node-end child))
+                (cl-return)))))))
     end))
-
 
 (defun lv-lilypond-context-property-at-point ()
   "Return the complete LilyPond grob property context at point.
@@ -190,7 +199,7 @@ after an assignment.
 
 Return a plist containing:
 
-  :command   The LilyPond command.
+  :command   The LilyPond command string (\"override\" or \"revert\").
   :context   Optional LilyPond context.
   :grob      The grob name.
   :property  The complete property name.
@@ -225,26 +234,26 @@ Return nil when no supported property expression is found."
                               path-start path-end)))
                 (let* ((components (lv-lilypond-context--path-components path))
                        (count (length components))
+                       (contexts (lv-lilypond-internals-contexts))
                        (context nil)
                        (grob nil)
                        (property nil))
-                  (pcase count
-                    ;; Grob.property
-                    (`2
-                     (setq grob (nth 0 components)
-                           property (nth 1 components)))
-                    ;; Context.Grob.property
-                    (`3
-                     (setq context (nth 0 components)
-                           grob (nth 1 components)
-                           property (nth 2 components))))
+                  (when (>= count 2)
+                    (if (member (car components) contexts)
+                        ;; Context.Grob.property[.subproperty...]
+                        (when (>= count 3)
+                          (setq context (car components)
+                                grob (cadr components)
+                                property (mapconcat #'identity
+                                                    (cddr components)
+                                                    ".")))
+                      ;; Grob.property[.subproperty...]
+                      (setq grob (car components)
+                            property (mapconcat #'identity
+                                                (cdr components)
+                                                "."))))
 
-                  ;; Validate explicit context names dynamically.
-                  (when (and grob
-                             property
-                             (or (null context)
-                                 (member context
-                                         (lv-lilypond-internals-contexts))))
+                  (when (and grob property)
                     (setq result
                           (list
                            :command command

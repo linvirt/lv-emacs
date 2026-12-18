@@ -275,6 +275,14 @@
   :after lv-lilypond-ts
   :hook (lv-lilypond-ts-mode . lv-lilypond-completion-setup))
 
+;; Lilypond compile
+(use-package lv-lilypond-compile
+  :after lv-lilypond-ts-mode
+  :commands (lv-lilypond-compile)
+  :bind
+  (:map lv-lilypond-ts-mode-map
+        ("C-c C-c" . lv-lilypond-compile)))
+
 ;;; Code Formatting
 
 (use-package apheleia

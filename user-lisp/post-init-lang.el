@@ -245,6 +245,10 @@
 
 (use-package lv-lilypond-ts
   :ensure nil
+  :bind
+  (:map lv-lilypond-ts-mode-map
+        ("C-c C-c" . lv-lilypond-compile)
+	("C-c C-p" . lv-lilypond-preview))
   :load-path "lisp"
   :commands (lv-lilypond-ts-mode
              lv-lilypond-ts-install-grammar)
@@ -277,11 +281,16 @@
 
 ;; Lilypond compile
 (use-package lv-lilypond-compile
+  :ensure nil
+  :load-path "lisp"
   :after lv-lilypond-ts-mode
-  :commands (lv-lilypond-compile)
-  :bind
-  (:map lv-lilypond-ts-mode-map
-        ("C-c C-c" . lv-lilypond-compile)))
+  :commands (lv-lilypond-compile))
+
+(use-package lv-lilypond-preview
+  :ensure nil
+  :commands (lv-lilypond-preview)
+  :load-path "lisp"
+  :after lv-lilypond-ts-mode)
 
 ;;; Code Formatting
 

@@ -92,21 +92,9 @@ FUNCTION is called with no arguments; it may inspect the Info buffer."
           (string-trim
            (buffer-substring-no-properties start (point))))))))
 
-(defun lv-lilypond-doc--find-description (command)
-  "Find detailed documentation for LilyPond COMMAND."
-  (cl-loop
-   for location in (lv-lilypond-doc-lookup command)
-   for node = (plist-get location :node)
-   for description =
-   (lv-lilypond-doc--format-description
-    (lv-lilypond-doc--extract-description command node))
-   when (and description
-             (not (string-empty-p description)))
-   return description))
-
 (defun lv-lilypond-doc--format-description (description)
   "Format DESCRIPTION for display in Eldoc.
-Removes image placeholders and indented LilyPond example blocks."
+Remove image placeholders and indented LilyPond example blocks."
   (when description
     (let ((lines (split-string description "\n"))
           (result nil)
@@ -128,26 +116,66 @@ Removes image placeholders and indented LilyPond example blocks."
       (string-trim
        (mapconcat #'identity (nreverse result) "\n")))))
 
+(defun lv-lilypond-doc--find-description (command locations)
+  "Find detailed documentation for LilyPond COMMAND across LOCATIONS."
+  (cl-loop
+   for location in locations
+   for node = (plist-get location :node)
+   for description = (lv-lilypond-doc--format-description
+                      (lv-lilypond-doc--extract-description command node))
+   when (and description
+             (not (string-empty-p description)))
+   return description))
+
 (defun lv-lilypond-doc--eldoc-description (command)
   "Return cached or freshly extracted documentation for COMMAND."
-  (let ((cached
-         (gethash command
-                  lv-lilypond-doc--eldoc-cache
-                  'not-found)))
+  (let ((cached (gethash command lv-lilypond-doc--eldoc-cache 'not-found)))
     (if (not (eq cached 'not-found))
         cached
-      (let ((description
-             (or
-              (lv-lilypond-doc--find-description command)
-              (when-let* ((location
-                           (car (lv-lilypond-doc-lookup command))))
-                (format "%s: %s"
-                        command
-                        (plist-get location :node))))))
-
-        (puthash command description
-                 lv-lilypond-doc--eldoc-cache)
+      ;; Look up Info index locations once to avoid scanning the index twice.
+      (let* ((locations (lv-lilypond-doc-lookup command))
+             (description
+              (or (lv-lilypond-doc--find-description command locations)
+                  (when-let* ((first-loc (car locations)))
+                    (format "%s: %s"
+                            command
+                            (plist-get first-loc :node))))))
+        (puthash command description lv-lilypond-doc--eldoc-cache)
         description))))
+
+(defun lv-lilypond-doc--grob-property-description (context)
+  "Return Eldoc documentation for grob property CONTEXT.
+Support both ordinary grob properties and nested subproperties.
+Property metadata is obtained from the local LilyPond Internals Reference."
+  (when-let* ((grob (plist-get context :grob))
+              (property (or (plist-get context :property)
+                            (plist-get context :prefix)))
+              ((or (eq (plist-get context :kind) 'grob-property)
+                   (plist-get context :property)))
+              (components (split-string property "\\." t)))
+    (if (= (length components) 1)
+        ;; Ordinary grob property.
+        (when-let* ((metadata (lv-lilypond-internals-grob-property grob property)))
+          (format "%s.%s\nType: %s\nDefault: %s\n\n%s"
+                  grob
+                  property
+                  (or (plist-get metadata :type) "unknown")
+                  (or (plist-get metadata :default) "unknown")
+                  (or (plist-get metadata :description) "")))
+      ;; Nested grob subproperty.
+      (let* ((parent (car components))
+             (subproperty (cadr components))
+             (entries (lv-lilypond-internals-grob-subproperties grob parent))
+             (metadata (cl-find-if
+                        (lambda (entry)
+                          (equal (plist-get entry :name) subproperty))
+                        entries)))
+        (when metadata
+          (format "%s.%s.%s\n\n%s"
+                  grob
+                  parent
+                  subproperty
+                  (or (plist-get metadata :description) "")))))))
 
 ;;; Public API & Commands
 
@@ -178,7 +206,7 @@ With REFRESH non-nil, rebuild the cache."
 
 (defun lv-lilypond-doc-lookup (command)
   "Return documentation locations for LilyPond COMMAND.
-Each location is a plist containing :file, :node, :line and :entry."
+Each location is a plist containing :file, :node, :line, and :entry."
   (unless (stringp command)
     (signal 'wrong-type-argument (list 'stringp command)))
   (lv-lilypond-doc--with-index
@@ -199,12 +227,11 @@ Each location is a plist containing :file, :node, :line and :entry."
            (goto-char (point-min))
            (while (re-search-forward pattern nil t)
              (push
-              (list
-               :file file
-               :node (match-string-no-properties 2)
-               :line (when (match-beginning 3)
-                       (string-to-number (match-string 3)))
-               :entry (match-string-no-properties 1))
+              (list :file file
+                    :node (match-string-no-properties 2)
+                    :line (when (match-beginning 3)
+                            (string-to-number (match-string 3)))
+                    :entry (match-string-no-properties 1))
               found))))
        (nreverse found)))))
 
@@ -226,68 +253,16 @@ Interactively, offer commands from the local Info index."
         (goto-char (point-min))
         (forward-line (1- line))))))
 
-(defun lv-lilypond-doc--grob-property-description (context)
-  "Return Eldoc documentation for grob property CONTEXT.
-
-Support both ordinary grob properties and nested subproperties.
-Property metadata is obtained from the local LilyPond Internals
-Reference."
-
-  (when (or (eq (plist-get context :kind) 'grob-property)
-            (plist-get context :property))
-
-    (let* ((grob (plist-get context :grob))
-           (property (or (plist-get context :property)
-                         (plist-get context :prefix)))
-           (components (split-string property "\\." t)))
-
-      (if (= (length components) 1)
-
-          ;; Ordinary grob property.
-          (when-let* ((metadata
-                       (lv-lilypond-internals-grob-property
-                        grob property)))
-            (format
-             "%s.%s\nType: %s\nDefault: %s\n\n%s"
-             grob
-             property
-             (or (plist-get metadata :type) "unknown")
-             (or (plist-get metadata :default) "unknown")
-             (or (plist-get metadata :description) "")))
-
-        ;; Nested grob subproperty.
-        (let* ((parent (car components))
-               (subproperty (cadr components))
-               (entries
-                (lv-lilypond-internals-grob-subproperties
-                 grob parent))
-               (metadata
-                (cl-find-if
-                 (lambda (entry)
-                   (equal (plist-get entry :name)
-                          subproperty))
-                 entries)))
-
-          (when metadata
-            (format
-             "%s.%s.%s\n\n%s"
-             grob
-             parent
-             subproperty
-             (or (plist-get metadata :description) ""))))))))
-
 (defun lv-lilypond-doc-eldoc (callback &rest _ignored)
   "Provide LilyPond documentation at point through CALLBACK."
   (let ((description
          (or
           ;; First try grob-property documentation.
-	  (when-let* ((context (lv-lilypond-context-property-at-point)))
+          (when-let* ((context (lv-lilypond-context-property-at-point)))
             (lv-lilypond-doc--grob-property-description context))
-
           ;; Fall back to existing command documentation.
           (when-let* ((command (lv-lilypond-doc--command-at-point)))
             (lv-lilypond-doc--eldoc-description command)))))
-
     (when description
       (funcall callback description)
       t)))

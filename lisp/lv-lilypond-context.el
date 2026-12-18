@@ -1,19 +1,18 @@
 ;;; lv-lilypond-context.el --- LilyPond completion context -*- lexical-binding: t; -*-
 
 ;;; Commentary:
-;; Detect completion contexts for LilyPond grobs and properties.
+;; Detect completion contexts for LilyPond grobs, properties, and subproperties.
 ;;
 ;; This module does not provide completion candidates.
 ;; It only determines what should be completed at point.
 ;;
-;; Initially supported:
+;; Supported forms for \override and \revert:
 ;;
 ;;   \override Grob
 ;;   \override Context.Grob
 ;;   \override Grob.property
-;;   \override Context.Grob.property
-;;
-;; The same forms are supported for \revert.
+;;   \override Grob.property.subproperty
+;;   \override Context.Grob.property[.subproperty...]
 
 ;;; Code:
 
@@ -35,19 +34,22 @@
   "\\`[A-Za-z][A-Za-z0-9_-]*\\'"
   "Regexp matching a valid LilyPond identifier component.")
 
+;;; Path parsing and validation
+
 (defun lv-lilypond-context--path-components (path)
   "Split LilyPond PATH into its dot-separated components."
   (split-string path "\\." nil))
 
 (defun lv-lilypond-context--valid-identifier-p (str)
   "Return non-nil if STR is a valid LilyPond identifier component."
-  (string-match-p lv-lilypond-context--identifier-regexp str))
+  (and (stringp str)
+       (string-match-p lv-lilypond-context--identifier-regexp str)))
 
 (defun lv-lilypond-context--valid-path-p (path &optional allow-trailing-dot)
   "Return non-nil if PATH is a syntactically valid LilyPond path.
 When ALLOW-TRAILING-DOT is non-nil, the final component may be empty
-(for example while typing `Staff.TimeSignature.')."
-  (when (not (string-empty-p path))
+\(for example while typing `Staff.TimeSignature.')."
+  (unless (string-empty-p path)
     (let* ((components (lv-lilypond-context--path-components path))
            (head (if allow-trailing-dot (butlast components) components))
            (last-comp (car (last components))))
@@ -64,67 +66,62 @@ Return a plist describing the completion context, or nil."
   (let* ((components (lv-lilypond-context--path-components path))
          (count (length components))
          (prefix (car (last components)))
-         (contexts (lv-lilypond-internals-contexts)))
+         (contexts (lv-lilypond-internals-contexts))
+         (first (car components)))
+    ;; Distinguish contexts from grobs by checking known LilyPond context names.
     (pcase count
       ;; \override Tim
       (1
-       (list
-        :kind 'grob
-        :command command
-        :context nil
-        :grob nil
-        :prefix prefix
-        :start start
-        :end end))
+       (list :kind 'grob
+             :command command
+             :context nil
+             :grob nil
+             :prefix prefix
+             :start start
+             :end end))
 
-      ;; \override Staff.Tim
-      ;; or \override TimeSignature.den
+      ;; \override Staff.Tim or \override TimeSignature.den
       (2
-       (let ((first (car components)))
-         (if (member first contexts)
-             (list
-              :kind 'grob
-              :command command
-              :context first
-              :grob nil
-              :prefix prefix
-              :start start
-              :end end)
-           (list
-            :kind 'grob-property
-            :command command
-            :context nil
-            :grob first
-            :prefix prefix
-            :start start
-            :end end))))
+       (if (member first contexts)
+           (list :kind 'grob
+                 :command command
+                 :context first
+                 :grob nil
+                 :prefix prefix
+                 :start start
+                 :end end)
+         (list :kind 'grob-property
+               :command command
+               :context nil
+               :grob first
+               :prefix prefix
+               :start start
+               :end end)))
 
-      ;; \override Staff.TimeSignature.den
-      (3
-       (let ((first (car components)))
-         (if (member first contexts)
-             (list
-              :kind 'grob-property
-              :command command
-              :context first
-              :grob (cadr components)
-              :prefix prefix
-              :start start
-              :end end)
-           ;; Grob.property.subproperty
-           (list
-            :kind 'grob-property
-            :command command
-            :context nil
-            :grob first
-            :prefix prefix
-            :start start
-            :end end))))
+      ;; \override Staff.TimeSignature.den or \override NoteHead.details.sub
+      ((pred (<= 3))
+       (if (member first contexts)
+           (list :kind 'grob-property
+                 :command command
+                 :context first
+                 :grob (cadr components)
+                 :prefix prefix
+                 :start start
+                 :end end)
+         (list :kind 'grob-property
+               :command command
+               :context nil
+               :grob first
+               :prefix prefix
+               :start start
+               :end end)))
 
       (_ nil))))
 
+;;; Completion prefix context
+
 (defun lv-lilypond-context-at-point ()
-  "Return LilyPond grob completion context at point.
+  "Return LilyPond grob or property completion context at point.
 
 The result is a plist containing:
 
@@ -140,7 +137,7 @@ Return nil outside supported expressions."
   (save-excursion
     (let ((end (point))
           (case-fold-search nil))
-      ;; Find the beginning of the current path.
+      ;; Walk back over the full dotted path to inspect its structure.
       (skip-chars-backward "A-Za-z0-9_.-")
 
       (let* ((path-start (point))
@@ -150,7 +147,7 @@ Return nil outside supported expressions."
                 (goto-char end)
                 (skip-chars-backward "A-Za-z0-9_-")
                 (point))))
-        ;; Allow whitespace between command and path.
+        ;; Allow horizontal whitespace between the command and the path.
         (skip-chars-backward " \t")
 
         (when (looking-back
@@ -164,15 +161,18 @@ Return nil outside supported expressions."
                prefix-start
                end))))))))
 
-(defun lv-lilypond-context--property-end (path-start path-end)
-  "Return the end of the property expression between PATH-START and PATH-END.
+;;; Property expression context
 
-Include the assigned Scheme value when present.
-Return PATH-END when no assignment value is found."
+(defun lv-lilypond-context--property-end (path-start path-end)
+  "Return the end position of the property expression starting at PATH-START.
+
+Include the assigned Scheme value when a `lilypond' tree-sitter parser is
+available and an `embedded_scheme' sibling follows `assignment_lhs'.
+Otherwise return PATH-END."
   (let ((end path-end))
     (when (treesit-parser-list nil 'lilypond)
-      (let ((node (treesit-node-at path-start 'lilypond)))
-        ;; Find the enclosing assignment_lhs.
+      (let ((node (treesit-node-at path-start 'lilypond t)))
+        ;; Ascend from the identifier node to the enclosing assignment_lhs.
         (while (and node
                     (not (string= (treesit-node-type node)
                                   "assignment_lhs")))
@@ -180,7 +180,7 @@ Return PATH-END when no assignment value is found."
 
         (when-let* ((parent (and node (treesit-node-parent node)))
                     (node-end (treesit-node-end node)))
-          ;; Find the first embedded_scheme sibling after assignment_lhs.
+          ;; Stop at the first embedded_scheme sibling after assignment_lhs.
           (cl-dotimes (i (treesit-node-child-count parent))
             (when-let* ((child (treesit-node-child parent i)))
               (when (and (string= (treesit-node-type child)
@@ -195,7 +195,7 @@ Return PATH-END when no assignment value is found."
 
 Recognize property expressions following `\\override' and
 `\\revert', including positions inside the property name or
-after an assignment.
+within an assigned value.
 
 Return a plist containing:
 
@@ -209,20 +209,17 @@ Return nil when no supported property expression is found."
     (let ((original-point (point))
           (case-fold-search nil)
           (result nil))
-      ;; Search backward for a supported command (allow a few preceding lines
-      ;; for multi-line assignments).
+      ;; Search backward a few lines to handle multi-line property assignments.
       (when (re-search-backward
              lv-lilypond-context--command-regexp
-             (line-beginning-position -2)
+             (line-beginning-position -4)
              t)
         (let ((command (match-string-no-properties 1))
               (command-end (match-end 0)))
           (goto-char command-end)
-          ;; Skip whitespace following the command.
           (skip-chars-forward " \t")
 
           (let ((path-start (point)))
-            ;; Read the complete dotted property path.
             (skip-chars-forward "A-Za-z0-9_.-")
 
             (let* ((path-end (point))
@@ -255,11 +252,10 @@ Return nil when no supported property expression is found."
 
                   (when (and grob property)
                     (setq result
-                          (list
-                           :command command
-                           :context context
-                           :grob grob
-                           :property property)))))))))
+                          (list :command command
+                                :context context
+                                :grob grob
+                                :property property)))))))))
       result)))
 
 (provide 'lv-lilypond-context)

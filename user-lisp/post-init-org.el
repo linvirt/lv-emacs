@@ -93,6 +93,26 @@
         org-use-sub-superscripts "{}"
         org-confirm-babel-evaluate t)
 
+    ;; --- Org Babel & Source Block Editing ---
+
+    ;; Enable execution for Bash and LilyPond.
+    ;; YAML is intentionally editing-only.
+    (org-babel-do-load-languages
+     'org-babel-load-languages
+     '((shell . t)
+       (lilypond . t)))
+
+    ;; Use Tree-sitter major modes when editing source blocks.
+    (dolist (entry '(("bash"    . bash-ts)
+                     ("sh"      . bash-ts)
+                     ("shell"   . bash-ts)
+                     ("yaml"    . yaml-ts)
+                     ("lilypond" . lv-lilypond-ts)))
+      (setf (alist-get (car entry)
+                       org-src-lang-modes
+                       nil nil #'equal)
+            (cdr entry)))
+
   ;; Global export macros for keyboard keys across HTML, LaTeX, and ODT
   (setq org-export-global-macros
         '(("kbd"    . "@@html:<kbd>$1</kbd>@@ @@latex:\\keystroke{$1}@@ @@odt:<text:span text:style-name=\"kbd\">$1</text:span>@@")

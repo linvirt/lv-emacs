@@ -12,11 +12,6 @@
   }
 
   \context {
-    \Staff
-    \override TimeSignature.denominator-style = #'note
-  }
-
-  \context {
     \Lyrics
     \override LyricText.font-size = #3
     \override LyricHyphen.minimum-distance = #1

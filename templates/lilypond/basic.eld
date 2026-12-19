@@ -1,4 +1,4 @@
-;; -*- mode: lisp-data; -*-
+; -*- mode: lisp-data; -*-
 
 fundamental-mode
 
@@ -7,19 +7,19 @@ fundamental-mode
 
 (ly-header
  "\\header {" n
- "  title = \"" p "\"" n
- "  composer = \"" p "\"" n
+ " title = \"" p "\"" n
+ " composer = \"" p "\"" n
  "}" n)
 
 (ly-relative
  "\\relative " (p "c'") " {" n
- "  " q n
+ " " q n
  "}" n)
 
 (ly-score
  "\\score {" n
- "  \\relative c' {" n
- "    " q n
- "  }" n
- "  \\layout { }" n
+ " \\relative c' {" n
+ " " q n
+ " }" n
+ " \\layout { }" n
  "}" n)

@@ -243,19 +243,6 @@
 
 ;;; Lilypond
 
-(use-package lv-lilypond-ts
-  :ensure nil
-  :bind
-  (:map lv-lilypond-ts-mode-map
-        ("C-c C-c" . lv-lilypond-compile)
-	("C-c C-p" . lv-lilypond-preview))
-  :load-path "lisp"
-  :commands (lv-lilypond-ts-mode
-             lv-lilypond-ts-install-grammar)
-  :mode (("\\.ly\\'" . lv-lilypond-ts-mode)
-         ("\\.ily\\'" . lv-lilypond-ts-mode))
-  :hook (lv-lilypond-ts-mode . my/tempel-setup-capf))
-
 ;; LilyPond documentation backend
 (use-package lv-lilypond-doc
   :ensure nil
@@ -285,6 +272,20 @@
   :load-path "lisp"
   :after lv-lilypond-ts-mode
   :commands (lv-lilypond-compile))
+
+;; Lilypond Treesitter configuration
+(use-package lv-lilypond-ts
+  :ensure nil
+  :bind
+  (:map lv-lilypond-ts-mode-map
+        ("C-c C-c" . lv-lilypond-compile)
+	("C-c C-p" . lv-lilypond-preview))
+  :load-path "lisp"
+  :commands (lv-lilypond-ts-mode
+             lv-lilypond-ts-install-grammar)
+  :mode (("\\.ly\\'" . lv-lilypond-ts-mode)
+         ("\\.ily\\'" . lv-lilypond-ts-mode))
+  :hook (lv-lilypond-ts-mode . my/tempel-setup-capf))
 
 (use-package lv-lilypond-preview
   :ensure nil

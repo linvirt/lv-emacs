@@ -7,6 +7,7 @@
 ;;; Code:
 
 (require 'treesit)
+(require 'lv-lilypond-compile)
 
 ;;; Grammar and customization
 

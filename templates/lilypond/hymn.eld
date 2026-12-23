@@ -3,7 +3,7 @@
 fundamental-mode
 
 (ly-hymn
- "\\version \"2.24.3\"" n
+ "\\version \"2.26.0\"" n
  "\\language \"english\"" n n
 
  "\\include \"includes/fragment-layout.ily\"" n
